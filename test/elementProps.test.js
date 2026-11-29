@@ -50,7 +50,7 @@ test('reads every property as written', () => {
   assert.deepEqual([p['field:2'].values.name, p['field:2'].values.nameAngle, p['field:2'].values.len, p['field:2'].values.tabs], ['B', '1', '4.2', 'all']);
   assert.deepEqual([p['field:3'].values.ignore, p['field:3'].values.group, p['field:3'].values.tabs], ['', '2', '2']);
   assert.deepEqual(p['pushbutton:1'].values, {
-    row: '6', col: '2', label: '{GO}', kind: 'select', action: 'program', program: '@go.prg(A)', variable: '', value: '', tabs: '1'
+    row: '6', col: '2', label: '{GO}', kind: 'select', action: 'program', program: '@go.prg(A)', variable: '', value: '', custom: '@go.prg(A) P', tabs: '1'
   });
   assert.deepEqual([p['pushbutton:2'].values.label, p['pushbutton:2'].values.kind, p['pushbutton:2'].values.variable, p['pushbutton:2'].values.value],
     ['Check', 'checkbox', 'CHK', '1;0']);
@@ -137,6 +137,24 @@ test('text content and box', () => {
   assert.deepEqual(changed(set('text', 3, 'boxCols', '30')), ['text(3)= 5 4 {"Boxed"+" #[3,30]*"}']);
   assert.deepEqual(changed(set('text', 2, 'boxRows', '2')), ['text(2)= 3 4 {"Hello"+" #[2,20]*"}']);
   assert.equal(set('text', 2, 'boxRows', 'x'), undefined);
+});
+
+test('a button action that is neither a program nor a variable is custom', () => {
+  const F = L('button(1)= 100 0 0 {OK} $OK2\nbutton(2)= 6 2 "Go" @go.prg P\nbutton(3)= 7 2 "Check" CHECKBOX CHK=1;0');
+  const p = readElementProps(F);
+  assert.deepEqual([p['pushbutton:1'].values.action, p['pushbutton:1'].values.custom], ['custom', '$OK2']);
+  assert.deepEqual([p['pushbutton:2'].values.action, p['pushbutton:2'].values.custom], ['program', '@go.prg P']);
+  const s = (i, k, v) => setElementProp(F, { type: 'pushbutton', index: i }, k, v);
+  assert.deepEqual(s(1, 'custom', '$CANCEL2  "a b" {X+1}'), ['button(1)= 100 0 0 {OK} $CANCEL2  "a b" {X+1}', F[1], F[2]]);
+  assert.deepEqual(s(1, 'custom', ' X=1;0 a!b '), ['button(1)= 100 0 0 {OK} X=1;0 a!b', F[1], F[2]]);
+  assert.deepEqual(s(1, 'custom', ''), ['button(1)= 100 0 0 {OK}', F[1], F[2]]);
+  assert.deepEqual(s(2, 'action', 'custom'), F);
+  assert.deepEqual(s(1, 'action', 'program'), ['button(1)= 100 0 0 {OK} @program.prg P', F[1], F[2]]);
+  assert.deepEqual(s(1, 'action', 'none'), ['button(1)= 100 0 0 {OK}', F[1], F[2]]);
+  for (const bad of ['{A', 'A}', '"a', 'A ! note', '!A', 'A ;! note', 'A \\', 'A\nB']) assert.equal(s(1, 'custom', bad), undefined, bad);
+  assert.equal(s(3, 'custom', 'X'), undefined); // checkbox
+  const empty = L('button(1)= 6 2 "Go"');
+  assert.deepEqual(setElementProp(empty, { type: 'pushbutton', index: 1 }, 'custom', '$OK2'), ['button(1)= 6 2 "Go" $OK2']);
 });
 
 test('button label and action', () => {

@@ -37,6 +37,11 @@ export interface PropDef {
 }
 
 const NAME = '^\\$?[A-Za-z0-9_]+$';
+/**
+ * Text that reads back as written: words, "strings" and {expressions} with nothing left open,
+ * no word starting with ! or ;! (a comment) and no \ at the end (a continuation).
+ */
+const CUSTOM_ACTION = '^(?!.*\\\\\\s*$)(?:\\s|"[^"]*"|\\{[^{}]*\\}|(?!!)(?:(?!;\\s*!)[^\\s"{}])+(?![^\\s"{}]))*$';
 const row = (label = 'Row'): PropDef => ({ key: 'row', label, kind: 'int', min: 1 });
 const col = (label = 'Column'): PropDef => ({ key: 'col', label, kind: 'int', min: 1, pair: true });
 const size = (rowsLabel = 'Rows', colsLabel = 'Columns'): PropDef[] => [
@@ -86,8 +91,12 @@ export const PROP_DEFS: Record<string, PropDef[]> = {
     },
     {
       key: 'action', label: 'Action', kind: 'select', when: { key: 'kind', values: ['select'] },
-      options: [{ value: 'none', label: 'None' }, { value: 'program', label: 'Run program (@...)' }, { value: 'variable', label: 'Set variable' }]
+      options: [
+        { value: 'none', label: 'None' }, { value: 'program', label: 'Run program (@...)' }, { value: 'variable', label: 'Set variable' },
+        { value: 'custom', label: 'Custom' }
+      ]
     },
+    { key: 'custom', label: 'Custom action', kind: 'text', pattern: CUSTOM_ACTION, hint: 'Written as is after the label', when: { key: 'action', values: ['custom'] } },
     { key: 'program', label: 'Program call', kind: 'text', pattern: '^\\S+$', hint: '@program.prg(ARGS); the @ is optional', when: { key: 'action', values: ['program'] } },
     { key: 'variable', label: 'Variable', kind: 'text', pattern: NAME, suggest: 'fields', when: { key: 'action', values: ['variable'] } },
     {
@@ -238,13 +247,16 @@ function writeContent(value: string, box: [number, number] | null, braced: boole
 
 const PROGRAM = /@[^\s(]+(\s*\([^)]*\))?/;
 
+/** The text after a button's label as program, variable or, when it is neither, custom. custom is always the whole text. */
 function readButtonTail(tail: string): Record<string, string> {
+  const custom = tail.trim();
   const assignment = parseButtonAssignment(tail);
   if (assignment) {
-    return { kind: assignment.kind, action: 'variable', program: '', variable: assignment.name ?? '', value: assignment.value ?? '' };
+    return { kind: assignment.kind, action: 'variable', program: '', variable: assignment.name ?? '', value: assignment.value ?? '', custom };
   }
   const program = tail.match(PROGRAM);
-  return { kind: 'select', action: program ? 'program' : 'none', program: program ? program[0].replace(/\s+\(/, '(') : '', variable: '', value: '' };
+  const action = program ? 'program' : custom ? 'custom' : 'none';
+  return { kind: 'select', action, program: program ? program[0].replace(/\s+\(/, '(') : '', variable: '', value: '', custom };
 }
 
 /** Flags as written: a + expression or a number. Undefined when it is something else. */
@@ -479,6 +491,7 @@ export function setElementProp(source: string[], ref: ElementRef, key: string, v
       return lines;
     }
     case 'pushbutton.kind': case 'pushbutton.action': case 'pushbutton.program': case 'pushbutton.variable': case 'pushbutton.value':
+    case 'pushbutton.custom':
       return setButtonTail(lines, tokens, slots, current, key, value);
     case 'image.file': {
       const file = token('file');
@@ -506,15 +519,17 @@ export function setElementProp(source: string[], ref: ElementRef, key: string, v
   return undefined;
 }
 
-/** A button's action after its label: CHECKBOX VAR=value, RADIO VAR=value, @program P or VAR=value. */
+/** A button's action after its label: CHECKBOX VAR=value, RADIO VAR=value, @program P, VAR=value or custom text. */
 function setButtonTail(lines: string[], tokens: Token[], slots: Slots, current: Record<string, string>, key: string, value: string): string[] | undefined {
-  if (key === 'action' && current.kind !== 'select') return undefined;
+  if ((key === 'action' || key === 'custom') && current.kind !== 'select') return undefined;
   const from = tokens[slots.from!];
   const to = tokens[slots.to!];
   const tail = from ? spanText(lines, tokens, slots.from!, slots.to!) : '';
   let written: string | undefined;
   // Only the changed part of an existing program call or assignment
-  if (key === 'program' && current.action === 'program') {
+  if (key === 'custom') {
+    written = value.trim();
+  } else if (key === 'program' && current.action === 'program') {
     written = tail.replace(PROGRAM, value.startsWith('@') ? value : '@' + value);
   } else if ((key === 'variable' || key === 'value') && current.action === 'variable') {
     const v = { ...current, [key]: value };
@@ -532,6 +547,7 @@ function setButtonTail(lines: string[], tokens: Token[], slots: Slots, current: 
     if (v.kind === 'checkbox' || v.kind === 'radio') written = `${v.kind.toUpperCase()} ${v.variable}=${v.value}`;
     else if (v.action === 'program') written = `${v.program.startsWith('@') ? '' : '@'}${v.program} P`;
     else if (v.action === 'variable') written = `${v.variable}=${v.value}`;
+    else if (v.action === 'custom') written = v.custom;
     else written = '';
   }
   if (from) {

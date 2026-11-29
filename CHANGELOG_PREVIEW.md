@@ -15,6 +15,7 @@
 - Adding writes the element straight away with defaults (field `FIELD<n>` of length 10, button `Button`, checkbox and radio button with `VAR`, preview 5 × 20 and image without a file) and puts the cursor in the panel. + Add in the Backgrounds panel adds a white background.
 - F2, Enter, double-click and right-click > Edit put the cursor in the panel, also with several elements selected. Double-clicking a text still edits it in place, now showing an `{EXPRESSION}` as written.
 - The panel steps aside while you drag, so fields can still be dropped on Hidden Fields.
+- Locked fields (type +4) are selected, dragged, stretched and double-clicked like any other field; before, only right-click reached them.
 
 ### Removed
 

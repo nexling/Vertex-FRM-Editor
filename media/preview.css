@@ -260,6 +260,8 @@ body.marquee-selecting { user-select: none; }
 .field input:disabled, .field select:disabled { 
   background: rgba(189, 189, 189, 1); 
   color: rgba(0,0,0,0.8);
+  /* Disabled controls swallow clicks and drags; let them reach the field so locked fields select like any other */
+  pointer-events: none;
 }
 .field.locked { opacity: 1; }
 /* Right-aligned fields */
