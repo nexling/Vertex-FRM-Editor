@@ -4096,6 +4096,13 @@ window.__frmMain = function(D) {
     { sig: '', session: '', seq: 0, timer: null, flush: null, column: null, bgKind: {}, images: null, imagesAsked: false };
   var propValues = D.props || {};
   var propDefs = D.propDefs || {};
+  // Buttons switched to Custom in the panel stay Custom while their text reads as a program or variable
+  propsState.customAction = propsState.customAction || {};
+  Object.keys(propsState.customAction).forEach(function(k) {
+    var values = propValues[k] && propValues[k].values;
+    if (values && values.kind === 'select') values.action = 'custom';
+    else delete propsState.customAction[k];
+  });
   var PROPS_DELAY_MS = 250;
   var SHOWN_TYPE = { pushbutton: 'button', listview: 'page_listview' };
   var NOUNS = { text: 'text', field: 'field', pushbutton: 'button', image: 'image', preview: 'preview', listview: 'table', bgimage: 'background' };
@@ -4711,6 +4718,26 @@ window.__frmMain = function(D) {
       updatePropsPanel();
     } else if (kind === 'check') {
       sendPropEdits(valueEdits(keys, prop, control.checked ? '1' : ''), session);
+    } else if (kind === 'select' && prop === 'action') {
+      // Custom keeps the text as it is, so nothing is written until it is typed in
+      keys.forEach(function(k) {
+        if (control.value === 'custom') {
+          propsState.customAction[k] = true;
+          propValues[k].values.action = 'custom';
+        } else {
+          delete propsState.customAction[k];
+        }
+      });
+      if (control.value !== 'custom') {
+        sendPropEdits(valueEdits(keys, prop, control.value), session);
+        // Leaving Custom may change nothing in the file (its text was already this action), so show the choice now
+        keys.forEach(function(k) { propValues[k].values.action = control.value; });
+        updatePropsPanel();
+      } else {
+        updatePropsPanel();
+        var custom = propsPanel().querySelector('[data-prop="custom"]');
+        if (custom) { custom.focus(); custom.select(); }
+      }
     } else if (kind === 'select') {
       sendPropEdits(valueEdits(keys, prop, control.value), session);
     } else if (kind === 'bgsize' && part === 'mode') {
