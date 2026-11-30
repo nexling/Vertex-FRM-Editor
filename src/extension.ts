@@ -15,7 +15,12 @@ import {
 import { Background, BackgroundEdit, addBackground, findBackgrounds, imageCandidates, isTif, parseColor, validTabs } from './backgrounds';
 import { convertButtons, registerLanguageFeatures, usesMixedButtons } from './languageFeatures';
 import { EXO_FIELD, Listview, columnOrder, hasNoColumnHeaders, listviewTabs, parseFilterRow, parseListviews } from './listview';
+import { hasNoExtension, looksLikeVertexForm } from './formDetection';
 import { ElementProps, PROP_DEFS, PropDef, readElementProps, setElementFlag, setElementProp } from './elementProps';
+import {
+  PROGRAM_SUBDIRS, cleanProgramName, customFolderOf, findProgram, listPrograms, newProgramPath, programRootsForForm,
+  programSearchDirs
+} from './triggerPrograms';
 
 // The extension's install folder; the preview page's styles and script are in its media/ folder
 let extensionUri: vscode.Uri | undefined;
@@ -62,6 +67,7 @@ export function activate(context: vscode.ExtensionContext) {
     // Without a Vertex folder around it, nothing is known about the form's images
     return bases.some(b => fs.existsSync(b)) ? !!findImage(file, bases) : undefined;
   });
+  setupFormDetection(context);
 
   // Auto-open / auto-reveal when a vertex-frm file is focused (each controlled by a setting)
   const onFocusEditor = (ed: vscode.TextEditor | undefined) => {
@@ -103,6 +109,28 @@ export function activate(context: vscode.ExtensionContext) {
 }
 
 export function deactivate() {}
+
+/**
+ * Switches extensionless plain-text files that look like forms (e.g. forms/closet) to vertexfrm.
+ * Each file is switched once per session, so choosing Plain Text again by hand sticks.
+ */
+function setupFormDetection(context: vscode.ExtensionContext) {
+  const switched = new Set<string>();
+  const check = (doc: vscode.TextDocument) => {
+    if (doc.languageId !== 'plaintext' || doc.uri.scheme !== 'file' || !hasNoExtension(doc.fileName)) return;
+    const key = doc.uri.toString();
+    if (switched.has(key)) return;
+    if (!vscode.workspace.getConfiguration('vertexFrmPreview', doc).get<boolean>('detectFormsWithoutExtension', true)) return;
+    if (!looksLikeVertexForm(doc.getText())) return;
+    switched.add(key);
+    log?.info(`Detected a Vertex form without extension: ${doc.fileName}`);
+    vscode.languages.setTextDocumentLanguage(doc, 'vertexfrm').then(undefined, err =>
+      log?.warn(`Could not switch ${doc.fileName} to Vertex FRM: ${err}`));
+  };
+  context.subscriptions.push(vscode.workspace.onDidOpenTextDocument(check));
+  // Files already open when the extension started (it activates on startup finished)
+  vscode.workspace.textDocuments.forEach(check);
+}
 
 function isFrmFile(doc: vscode.TextDocument) {
   const ext = doc.uri.fsPath.split('.').pop()?.toLowerCase();
@@ -528,7 +556,7 @@ function ensurePreview(context: vscode.ExtensionContext, doc: vscode.TextDocumen
       } else if (msg?.type === 'deleteTrigger') {
         handleDeleteTrigger(doc, msg);
       } else if (msg?.type === 'openTriggerProgram') {
-        handleOpenTriggerProgram(msg);
+        handleOpenTriggerProgram(doc, msg);
       } else if (msg?.command === 'confirmTabOrder') {
         handleConfirmTabOrder(doc, msg);
       }
@@ -1097,11 +1125,7 @@ function handleEditTrigger(doc: vscode.TextDocument, msg: EditTriggerMessage) {
 
     // Create the trigger program file if requested
     if (createFile) {
-      createTriggerProgramFile(program, openFile || false).then((success) => {
-        if (!success) {
-          return;
-        }
-      });
+      createTriggerProgramFile(doc, program, openFile || false);
     }
     
     // Replace the trigger line
@@ -1165,11 +1189,7 @@ function handleAddTrigger(doc: vscode.TextDocument, msg: AddTriggerMessage) {
 
     // Create the trigger program file if requested
     if (createFile) {
-      createTriggerProgramFile(program, openFile).then((success) => {
-        if (!success) {
-          return;
-        }
-      });
+      createTriggerProgramFile(doc, program, openFile);
     }
 
     // Format: trigger= <field_index> <program.prg> p
@@ -1232,58 +1252,21 @@ function handleConfirmTabOrder(doc: vscode.TextDocument, msg: { fieldOrder?: num
   }
 }
 
-function handleOpenTriggerProgram(msg: { program?: string }) {
+/** Open the file of a trigger's program: the form's custom folder first, then system (see triggerPrograms.ts). */
+async function handleOpenTriggerProgram(doc: vscode.TextDocument, msg: { program?: string }) {
   try {
-    const programName = msg.program;
-    if (!programName) {
-      vscode.window.showErrorMessage('No program name provided');
+    const name = cleanProgramName(msg.program);
+    if (!name) return; // $DUMMY and other $ names have no file
+    const roots = programRootsFor(doc);
+    const found = findProgram(name, roots);
+    if (found) {
+      await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(found));
       return;
     }
-
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders) {
-      vscode.window.showErrorMessage('No workspace folder found');
-      return;
-    }
-
-    // Search for the program file in custom*/macros/triggers/ and system/macros/triggers/
-    let foundPath: string | undefined;
-
-    for (const folder of workspaceFolders) {
-      const folderName = folder.name.toLowerCase();
-
-      // Check custom folders first (starts with "custom")
-      if (folderName.startsWith('custom')) {
-        const triggersPath = path.join(folder.uri.fsPath, 'macros', 'triggers', programName);
-        if (fs.existsSync(triggersPath)) {
-          foundPath = triggersPath;
-          break;
-        }
-      }
-    }
-
-    // If not found in custom, check system
-    if (!foundPath) {
-      for (const folder of workspaceFolders) {
-        const folderName = folder.name.toLowerCase();
-        if (folderName === 'system') {
-          const triggersPath = path.join(folder.uri.fsPath, 'macros', 'triggers', programName);
-          if (fs.existsSync(triggersPath)) {
-            foundPath = triggersPath;
-            break;
-          }
-        }
-      }
-    }
-
-    if (foundPath) {
-      // Open the file in a new editor tab
-      vscode.workspace.openTextDocument(foundPath).then(document => {
-        vscode.window.showTextDocument(document);
-      });
-    } else {
-      vscode.window.showWarningMessage(`Trigger program not found: ${programName}`);
-    }
+    const searched = programSearchDirs(roots).map(displayPath).join(', ');
+    const choice = await vscode.window.showWarningMessage(
+      `Trigger program not found: ${name}. Searched: ${searched || 'no custom or system folder found'}`, 'Create');
+    if (choice === 'Create') await createTriggerProgramFile(doc, name, true);
   } catch (error) {
     vscode.window.showErrorMessage(`Error opening trigger program: ${error}`);
   }
@@ -2268,11 +2251,24 @@ function getAvailableTriggerPrograms(): string[] {
   return triggerProgramsCache;
 }
 
-/** The custom*\/macros/triggers and system/macros/triggers folders of the open workspace folders. */
+/** The workspace folders whose name starts with "custom". */
+function workspaceCustomDirs(): string[] {
+  return (vscode.workspace.workspaceFolders ?? []).filter(f => f.name.toLowerCase().startsWith('custom')).map(f => f.uri.fsPath);
+}
+
+/** The workspace folders named "system". */
+function workspaceSystemDirs(): string[] {
+  return (vscode.workspace.workspaceFolders ?? []).filter(f => f.name.toLowerCase() === 'system').map(f => f.uri.fsPath);
+}
+
+/** The roots a form's trigger programs are looked up in: its own custom folder, then system. */
+function programRootsFor(doc: vscode.TextDocument): string[] {
+  return programRootsForForm(doc.uri.fsPath, workspaceCustomDirs(), workspaceSystemDirs());
+}
+
+/** The folders the trigger dialog lists programs from: macros/triggers, macros and sysprogs of every custom* and system workspace folder. */
 function getTriggerDirs(): string[] {
-  return (vscode.workspace.workspaceFolders ?? [])
-    .filter(f => f.name.toLowerCase().startsWith('custom') || f.name.toLowerCase() === 'system')
-    .map(f => path.join(f.uri.fsPath, 'macros', 'triggers'));
+  return programSearchDirs([...workspaceCustomDirs(), ...workspaceSystemDirs()]);
 }
 
 // ---------------------------------------------------------------------------
@@ -2398,69 +2394,35 @@ function restartAssetWatchers(): void {
   if (panelByDoc.size > 0) startAssetWatchers();
 }
 
-// Get list of available trigger programs from custom*/macros/triggers/ and system/macros/triggers/
+/** The .prg programs the trigger dialog offers (other names can be typed in). */
 function scanTriggerPrograms(): string[] {
   try {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders) return [];
-    
-    const programs = new Set<string>();
-    
-    // Search all workspace folders
-    for (const folder of workspaceFolders) {
-      const folderName = folder.name.toLowerCase();
-      
-      // Check if this is a "custom" folder (starts with "custom")
-      if (folderName.startsWith('custom')) {
-        const triggersPath = path.join(folder.uri.fsPath, 'macros', 'triggers');
-        if (fs.existsSync(triggersPath)) {
-          const files = fs.readdirSync(triggersPath);
-          files.filter(f => f.endsWith('.prg')).forEach(f => programs.add(f));
-        }
-      }
-      
-      // Check if this is the "system" folder
-      if (folderName === 'system') {
-        const triggersPath = path.join(folder.uri.fsPath, 'macros', 'triggers');
-        if (fs.existsSync(triggersPath)) {
-          const files = fs.readdirSync(triggersPath);
-          files.filter(f => f.endsWith('.prg')).forEach(f => programs.add(f));
-        }
-      }
-    }
-    
-    // Convert set to sorted array
-    return Array.from(programs).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    return listPrograms([...workspaceCustomDirs(), ...workspaceSystemDirs()]);
   } catch (error) {
     console.error('Error scanning trigger programs:', error);
     return [];
   }
 }
 
-// Create a new trigger program file with stub content
-async function createTriggerProgramFile(programName: string, openAfterCreate: boolean = false): Promise<boolean> {
+/**
+ * Create a stub program at <form's custom folder>/macros/triggers/<name>, keeping a subpath
+ * and the name as given (no extension is added; arguments are dropped).
+ */
+async function createTriggerProgramFile(doc: vscode.TextDocument, programName: string, openAfterCreate: boolean = false): Promise<boolean> {
   try {
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    if (!workspaceFolders) {
-      vscode.window.showErrorMessage('No workspace folder found');
+    const customRoot = customFolderOf(doc.uri.fsPath) ?? workspaceCustomDirs()[0];
+    if (!customRoot) {
+      vscode.window.showErrorMessage('No custom folder found to create the trigger program in');
       return false;
     }
-    
-    // Find the first "custom" folder (starts with "custom")
-    const customFolder = workspaceFolders.find(f => f.name.toLowerCase().startsWith('custom'));
-    if (!customFolder) {
-      vscode.window.showErrorMessage('No custom workspace folder found');
+    const filePath = newProgramPath(customRoot, programName);
+    if (!filePath) {
+      vscode.window.showErrorMessage(`Can't create a trigger program named ${programName}`);
       return false;
     }
-    
-    // Ensure program name ends with .prg
-    if (!programName.toLowerCase().endsWith('.prg')) {
-      programName += '.prg';
-    }
-    
-    const triggersPath = path.join(customFolder.uri.fsPath, 'macros', 'triggers');
-    const filePath = path.join(triggersPath, programName);
-    
+    programName = path.basename(filePath);
+    const triggersPath = path.join(customRoot, ...PROGRAM_SUBDIRS[0]);
+
     // Check if file already exists
     if (fs.existsSync(filePath)) {
       const choice = await vscode.window.showWarningMessage(
@@ -2474,11 +2436,9 @@ async function createTriggerProgramFile(programName: string, openAfterCreate: bo
       return true;
     }
     
-    // Ensure the triggers directory exists
+    // Ensure the triggers directory (and a subpath's folders) exist
     const madeTriggersDir = !fs.existsSync(triggersPath);
-    if (madeTriggersDir) {
-      fs.mkdirSync(triggersPath, { recursive: true });
-    }
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     
     // Generate stub content with current date
     const now = new Date();

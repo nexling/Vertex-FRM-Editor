@@ -1,5 +1,17 @@
 # Changelog
 
+## 2026-11-30
+
+### Added
+
+- Forms without a file extension (such as `forms/closet`) now open as Vertex FRM automatically. The extension checks the file's content: it needs a form setting (`port_size=`, `header=`, ...) and an element (`text(1)=`, `field(1)=`, ...). List and report templates (`#SETUP#`, `#FORMAT#`) are left alone. You can turn it off with `vertexFrmPreview.detectFormsWithoutExtension`.
+
+### Changed
+
+- Right-clicking a trigger finds its program in more places. It now also searches `macros/` and `sysprogs/`, not only `macros/triggers/`: in the form's own custom folder first, then in system. Arguments are dropped (`updaterok.prg(1)`), case is ignored, and subpaths like `triggers/x.prg` or `dbdemo/x.prg` are followed. Names without an extension (`DOOR_MODIFY`) open the macro file of that name. Example: the `closet` form's `closetfixer.prg` (in `sysprogs/`) now opens.
+- A program that isn't found gets a warning listing the folders searched, with a Create button that makes a stub in `<custom>/macros/triggers/`.
+- The trigger dialogs also list `.prg` programs from `macros/` and `sysprogs/`. Creating a program from a dialog keeps the name as typed (no `.prg` is added) and its subpath, and creates it in the form's own custom folder.
+
 ## 2026-11-27
 
 ### Added
