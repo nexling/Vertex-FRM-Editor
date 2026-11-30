@@ -2,6 +2,8 @@
 
 This VS Code extension supports Vertex FRM form files (`.frm`, `.vxf`, `.form`, `.vf`): a live, editable preview plus language features in the text editor. It replaces the separate Vertex-FRM extension; uninstall that one.
 
+Files without an extension (such as `forms/closet`) open as Vertex FRM when their content looks like a form: a form setting such as `port_size=` or `header=` plus an element such as `text(1)=` or `field(1)=` near the top. Turn this off with the `vertexFrmPreview.detectFormsWithoutExtension` setting. If you switch such a file back to Plain Text, it stays that way until VS Code restarts.
+
 ## Text editor
 
 - Syntax colours, including tagged comments (`TODO`, `PROBLEM`, `TEMP`, `DEBUG`, `OLD`, `NEW`, `QUEST`, `INFO`). The FRM-specific colours work under any theme.
@@ -30,6 +32,7 @@ This VS Code extension supports Vertex FRM form files (`.frm`, `.vxf`, `.form`, 
 - Updates as you type
 - Click in the code to select in the preview: the element defined at the cursor is selected, and a text selection or several cursors select several. Hidden fields and bottom-bar buttons are only highlighted. The form tab switches and the preview scrolls when needed; focus stays in the editor.
 - Put the text cursor on a `trigger=` line, or hover a trigger in the preview's list, to highlight the field it fires from and the buttons that set that field (`0` highlights all fields and their buttons, `$...` outlines the form). Only a highlight: the selection is not changed by hovering.
+- Right-click a trigger in the preview's list to open its program. The name is used without its arguments (`updaterok.prg(1)` opens `updaterok.prg`) and as written: no `.prg` is added, so `DOOR_MODIFY` finds the macro file `DOOR_MODIFY`. Case doesn't matter, and a subpath such as `triggers/x.prg` or `dbdemo\x.prg` is followed. The search covers `macros/triggers/`, `macros/` and `sysprogs/` of the form's own custom folder, then of system. A custom copy wins over a system one. When nothing is found, the warning lists the folders searched and offers Create, which writes a stub in `<custom>/macros/triggers/` (keeping a subpath). `$` names like `$DUMMY` open nothing. The trigger dialogs list the `.prg` programs from those folders; any other name can be typed in.
 - Select several elements: Ctrl+click or Shift+click adds or removes one, dragging on empty space selects everything completely inside the box (with Ctrl or Shift: adds), Ctrl+A selects all on the current tab. Arrows, dragging, Ctrl+D, Delete and the right-click menu act on the whole selection, each as one undo step. A group stops at the form's edge as a whole. Selected elements on other form tabs are left alone. Drag selected fields onto the Hidden Fields panel to hide them all.
 - Copy, cut and paste within a form and between forms with Ctrl+C, Ctrl+X and Ctrl+V. The clipboard holds plain FRM lines, so it also works to and from the text editor.
   - Click a row in the Triggers or Hidden Fields list to select it, Ctrl+click or Shift+click to add it to the selection; double-click shows it in the source. Delete works on these too. Bottom-bar buttons can't be copied.

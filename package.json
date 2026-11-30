@@ -192,6 +192,11 @@
           "default": true,
           "description": "Show zoom buttons and slider in the FRM preview titlebar."
         },
+        "vertexFrmPreview.detectFormsWithoutExtension": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open plain-text files without an extension (such as forms/closet) as Vertex FRM when their content looks like a form (a setting like port_size= or header= plus an element like text(1)=)."
+        },
         "vertexFrmPreview.autoOpen": {
           "type": "boolean",
           "default": true,
