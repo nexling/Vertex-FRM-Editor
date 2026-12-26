@@ -5,7 +5,7 @@
   "version": "0.0.1",
   "repository": {
     "type": "git",
-    "url": "null"
+    "url": "https://github.com/nexling/Vertex-FRM-Editor"
   },
   "publisher": "Emil-TTM",
   "engines": {
@@ -314,19 +314,20 @@
   "scripts": {
     "compile": "tsc -p .",
     "watch": "tsc -p . -w",
-    "package": "vsce package",
-    "test": "tsc -p . && node --test \"test/*.test.js\""
+    "package": "npm run compile && vsce package --no-dependencies --skip-license",
+    "test": "tsc -p . && node --test \"test/*.test.js\"",
+    "release": "node scripts/release.js"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.2",
     "@types/node": "^20.10.6",
     "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.9.2",
     "eslint": "^9.39.2",
     "globals": "^17.2.0",
     "jiti": "^2.7.0",
     "tslib": "^2.6.2",
     "typescript": "^5.3.3",
-    "typescript-eslint": "^8.54.0",
-    "vsce": "^2.15.0"
+    "typescript-eslint": "^8.54.0"
   }
 }

@@ -7,6 +7,7 @@ Live, editable webview preview plus language features for Vertex FRM form files 
 - Type-check / build: `npm run compile` (tsc -p ., output in `out/`)
 - Tests: `npm test` (compiles, then `node --test test/*.test.js`). Summary only: `npm test 2>&1 | grep -E "^ℹ (pass|fail)"`
 - Package: `npm run package` (vsce)
+- Release: `npm run release -- patch` (or `minor`, `major`, `x.y.z`) from a clean `main` tests, packages, commits the version, tags, pushes and publishes a GitHub release with the `.vsix`, all on this machine (no GitHub Actions). Add `--dry-run` to publish nothing. It builds in its own worktree, `scratch/release`; only committed changes are included. Notes come from the `CHANGELOG_PREVIEW.md` entries added since the previous tag, so keep each entry on one line.
 - Manual check: `test-form.frm`, `test-list-form.frm` at the repo root.
 
 ## Reading the big files

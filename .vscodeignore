@@ -1,6 +1,9 @@
 .vscode/**
 src/**
 test/**
+scratch/**
+scripts/**
+CLAUDE.md
 out/**/*.map
 out/extension - Copy*
 **/*.vsix
@@ -9,4 +12,5 @@ out/extension - Copy*
 eslint.config.mts
 tsconfig.json
 test-form.frm
+test-list-form.frm
 node_modules/**

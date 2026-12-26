@@ -10,7 +10,7 @@ const { elementsInSelections, findElement, findElementStatements } = require('..
 const { moveElements, validRefs, deleteElements } = require('../out/elementEdits.js');
 const { keywordAt } = require('../out/keywordContext.js');
 
-const L = s => s.split('\n');
+const L = s => s.split(/\r?\n/);
 const problems = s => findProblems(L(s)).map(p => `${p.startLine + 1} ${p.severity} ${p.message}`);
 const fixture = fs.readFileSync(path.join(__dirname, '..', 'test-list-form.frm'), 'utf8');
 

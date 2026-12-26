@@ -4,6 +4,10 @@ This VS Code extension supports Vertex FRM form files (`.frm`, `.vxf`, `.form`, 
 
 Files without an extension (such as `forms/closet`) open as Vertex FRM when their content looks like a form: a form setting such as `port_size=` or `header=` plus an element such as `text(1)=` or `field(1)=` near the top. Turn this off with the `vertexFrmPreview.detectFormsWithoutExtension` setting. If you switch such a file back to Plain Text, it stays that way until VS Code restarts.
 
+## Install
+
+Download the `.vsix` from the [latest release](https://github.com/nexling/Vertex-FRM-Editor/releases/latest). In VS Code or Cursor, open the Command Palette (Ctrl+Shift+P), run **Extensions: Install from VSIX...** and pick the file. Install a newer version the same way; there are no automatic updates.
+
 ## Text editor
 
 - Syntax colours, including tagged comments (`TODO`, `PROBLEM`, `TEMP`, `DEBUG`, `OLD`, `NEW`, `QUEST`, `INFO`). The FRM-specific colours work under any theme.
@@ -68,6 +72,8 @@ Notes:
 3. Press F5 to launch an Extension Development Host. Open a FRM file and click "Open FRM Preview" in the editor title.
 
 Run the tests with `npm test`.
+
+Release with `npm run release -- patch` (or `minor`, `major`, `x.y.z`) from a clean `main`. It tests and packages on your machine, then tags, pushes and publishes a GitHub release with the `.vsix`. Needs a signed-in GitHub CLI (`gh`). `--dry-run` publishes nothing.
 
 Where things are:
 - `src/extension.ts`: the extension. Parses the FRM file (`parseFrm`), renders the form's markup and data (`renderPreview`), and applies edits from the preview to the file.
