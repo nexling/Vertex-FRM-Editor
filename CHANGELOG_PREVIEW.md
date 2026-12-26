@@ -1,5 +1,11 @@
 # Changelog
 
+## 2026-12-26
+
+### Changed
+
+- The preview only opens by itself for files that hold a form: a form setting (`port_size=`, `header=`, ...) and at least one element, with or without an index (`text(1)=`, `text=`, ...). Report templates (`#SETUP#`, `#FORMAT#`), CSV definitions and background fragments no longer open one. The file is checked each time it gets focus, not while you type. **Open FRM Preview** still works on any file.
+
 ## 2026-11-30
 
 ### Added

@@ -200,7 +200,7 @@
         "vertexFrmPreview.autoOpen": {
           "type": "boolean",
           "default": true,
-          "description": "Automatically open a preview when an FRM file gets focus and has no preview yet."
+          "description": "Automatically open a preview when an FRM file gets focus and has no preview yet. Only for files with a form setting (like port_size= or header=) and at least one element (like text(1)=)."
         },
         "vertexFrmPreview.autoReveal": {
           "type": "boolean",

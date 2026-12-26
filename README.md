@@ -50,7 +50,7 @@ Files without an extension (such as `forms/closet`) open as Vertex FRM when thei
 
 Settings:
 - `vertexFrmPreview.diagnostics` (default `true`): show problems found in FRM files.
-- `vertexFrmPreview.autoOpen` (default `true`): automatically open a preview when an FRM file gets focus and has no preview yet. The new preview takes focus.
+- `vertexFrmPreview.autoOpen` (default `true`): automatically open a preview when an FRM file gets focus and has no preview yet. The new preview takes focus. Only files with a form setting (such as `port_size=` or `header=`) and at least one element (such as `text(1)=` or `text=`) open by themselves; for others, such as report templates or a form you have just started, use **Open FRM Preview**.
 - `vertexFrmPreview.autoReveal` (default `true`): bring an FRM file's existing preview to the front when you switch back to that file. Focus stays in the editor. When off, the preview stays where it is (it still updates live).
 - `vertexFrmPreview.followCursor` (default `true`): select the elements at the text cursor in the preview. Never opens or reveals a preview.
 - `vertexFrmPreview.showZoomControls` (default `true`): show zoom buttons and slider in the preview titlebar.

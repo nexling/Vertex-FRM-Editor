@@ -15,7 +15,7 @@ import {
 import { Background, BackgroundEdit, addBackground, findBackgrounds, imageCandidates, isTif, parseColor, validTabs } from './backgrounds';
 import { convertButtons, registerLanguageFeatures, usesMixedButtons } from './languageFeatures';
 import { EXO_FIELD, Listview, columnOrder, hasNoColumnHeaders, listviewTabs, parseFilterRow, parseListviews } from './listview';
-import { hasNoExtension, looksLikeVertexForm } from './formDetection';
+import { hasNoExtension, hasPreviewableForm, looksLikeVertexForm } from './formDetection';
 import { ElementProps, PROP_DEFS, PropDef, readElementProps, setElementFlag, setElementProp } from './elementProps';
 import {
   PROGRAM_SUBDIRS, cleanProgramName, customFolderOf, findProgram, listPrograms, newProgramPath, programRootsForForm,
@@ -77,6 +77,11 @@ export function activate(context: vscode.ExtensionContext) {
     const config = vscode.workspace.getConfiguration('vertexFrmPreview');
     const hasPanel = panelByDoc.has(ed.document.uri.toString());
     if (hasPanel ? config.get<boolean>('autoReveal', true) : config.get<boolean>('autoOpen', true)) {
+      // Report templates, CSV definitions and the like have nothing to preview
+      if (!hasPanel && !hasPreviewableForm(ed.document.getText())) {
+        log?.info(`Preview not opened automatically, no form setting and element found: ${ed.document.fileName}`);
+        return;
+      }
       // A newly auto-opened panel takes focus; revealing an existing one leaves focus in the editor.
       ensurePreview(context, ed.document, { preserveFocus: hasPanel });
     }
