@@ -71,7 +71,8 @@ export function listPrograms(roots: string[]): string[] {
       if (!seen.has(key)) seen.set(key, e.name);
     }
   }
-  return [...seen.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+  // One collator: localeCompare with options builds the comparison anew for every pair
+  return [...seen.values()].sort(new Intl.Collator(undefined, { sensitivity: 'base' }).compare);
 }
 
 /** The custom folder (name starting with "custom") that holds the file, if any. */

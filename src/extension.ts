@@ -1317,7 +1317,7 @@ function updateWebview(panel: vscode.WebviewPanel, doc: vscode.TextDocument) {
   shownTextByDoc.set(doc.uri.toString(), text);
   if (readyPanels.has(panel)) {
     // Patch the loaded page in place: no reload (which flashes), and the styles and script aren't sent again
-    panel.webview.postMessage({ command: 'frmUpdate', body: parts.body, data: parts.data });
+    panel.webview.postMessage({ command: 'frmUpdate', body: parts.body, items: parts.items, data: parts.data });
   } else {
     // Full load; the new page reports 'frmReady' once it can take in-place updates
     readyPanels.delete(panel);
@@ -2566,6 +2566,8 @@ interface PreviewData {
   props: Record<string, ElementProps>;
   propDefs: Record<string, PropDef[]>;
   fieldNames: string[];
+  /** What the trigger dialogs offer; the page adds them when a dialog opens. */
+  triggerPrograms: string[];
 }
 
 interface PreviewOptions {
@@ -2580,9 +2582,15 @@ interface PreviewOptions {
   props: Record<string, ElementProps>;
 }
 
+/** Stands for the grid's items in PreviewParts.body; media/preview.js looks for the same element. */
+const ITEMS_PLACEHOLDER = '<frm-items></frm-items>';
+
 /** One render of the form: the page body's markup and the data its script runs with. */
 interface PreviewParts {
+  /** The page body, with ITEMS_PLACEHOLDER where the items go. */
   body: string;
+  /** Everything placed on the grid, one root element each: an update builds only the ones that changed. */
+  items: string[];
   data: PreviewData;
 }
 
@@ -2590,7 +2598,7 @@ interface PreviewParts {
  * The list view tables. A table holds every column any of its tabs shows; data-listview-order says
  * which columns each tab shows, in what order ('all' when the form has no tabs), and the page applies it.
  */
-function renderListviews(model: FrmModel): string {
+function renderListviews(model: FrmModel): string[] {
   const tabIds = (model.tabs ?? []).map(t => t.id);
   const showHeader = !model.noColumnHeaders;
   const showFilter = model.filterRow !== 0;
@@ -2627,7 +2635,7 @@ function renderListviews(model: FrmModel): string {
       <div class="lv-hscroll hidden"><div class="lv-thumb"></div></div>
       ${elementResizeHandles(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'])}
     </div>`;
-  }).join('\n');
+  });
 }
 
 /**
@@ -2657,9 +2665,9 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       <div class="delete-button" title="Delete">×</div>
       ${escapeHtml(t.content || '')}
     </div>`;
-  }).join('\n');
+  });
 
-  const boxesHtml = (model.boxes || []).map(b => {
+  const boxes = (model.boxes || []).map(b => {
     const rspan = Math.max(1, b.rows + 1);
     const cspan = Math.max(1, b.cols);
     //check if b.gapstart exists and if so, make new variable that is b.gapstart - 1
@@ -2693,7 +2701,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const handles = owner ? boxResizeHandles() : '';
 
     return `<div class="box${owner ? ' stretchable' : ''}"${stretch} data-row="${b.row}" data-col="${b.col}" style="grid-row:${b.row} / span ${rspan}; grid-column:${b.col} / span ${cspan};">${parts.join('')}${handles}</div>`;
-  }).join('\n');
+  });
 
   const hiddenFields = model.fields.filter(f => isHiddenFieldPosition(f.row, f.col) && !isColumn(f));
 
@@ -2719,7 +2727,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       ${control}
       ${f.index != null ? elementResizeHandles(['w', 'e']) : ''}
     </div>`;
-  }).join('\n');
+  });
 
   // Split pushbuttons into regular (in-grid) and bottom bar buttons
   const regularButtons = (model.pushbuttons || []).filter(pb => !pb.isBottomBar);
@@ -2749,7 +2757,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     }
     // select button
     return `<div class="push select draggable"${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n      <div class="insertion-point" title="Insertion Point"></div>\n      <div class="delete-button" title="Delete">×</div>\n      <button class="btn">${escapeHtml(pb.label)}</button>\n    </div>`;
-  }).join('\n');
+  });
   
   // Render bottom bar buttons
   const bottomBarHtml = bottomBarButtons.length > 0 ? bottomBarButtons.map(pb => {
@@ -2831,7 +2839,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       <img${srcAttr} alt="${alt}" />
       ${img.index != null ? elementResizeHandles(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) : ''}
     </div>`;
-  }).join('\n');
+  });
 
   const previews = (model.previews || []).map(prev => {
     const spanR = Math.max(1, prev.rows);
@@ -2848,9 +2856,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       </div>
       ${prev.index != null ? elementResizeHandles(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) : ''}
     </div>`;
-  }).join('\n');
-
-  const listviewsHtml = renderListviews(model);
+  });
 
   // Drawn by the page (layoutBackgrounds), which knows the areas' sizes
   const bgData =(bg: FrmModel['backgrounds'][number]) => {
@@ -2923,13 +2929,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
             <div class="grid gridlines" style="grid-template-columns: repeat(${model.cols}, var(--col-w)); grid-template-rows: repeat(${model.rows}, var(--row-h)); width: calc(${model.cols} * var(--col-w) + ${(model.cols - 1)} * var(--col-gap)); height: calc(${model.rows} * var(--row-h) + ${(model.rows - 1)} * var(--row-gap));">
               <div id="gridCellHighlight" class="grid-cell-highlight hidden"></div>
               <div id="dropTargetOutline" class="drop-target-outline hidden"></div>
-              ${boxesHtml}
-              ${texts}
-              ${fields}
-              ${push}
-              ${images}
-              ${previews}
-              ${listviewsHtml}
+              ${ITEMS_PLACEHOLDER}
             </div>
               <div class="resize-handle e" data-resize="e" title="Drag to change width (port_size cols). Right-click to set to auto."></div>
               <div class="resize-handle s" data-resize="s" title="Drag to change height (port_size rows). Right-click to set to auto."></div>
@@ -3041,7 +3041,6 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
             <label>Program Name</label>
             <select id="triggerProgramSelect">
               <option value="">-- Select Program --</option>
-              ${availableTriggerPrograms.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}
               <option value="__custom__">Other (enter manually)...</option>
             </select>
             <input type="text" id="triggerProgram" placeholder="e.g., sylomer_edit.prg" style="display: none; margin-top: 8px;" />
@@ -3088,7 +3087,6 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
             <label>Program</label>
             <select id="editTriggerProgramSelect">
               <option value="">-- Select Program --</option>
-              ${availableTriggerPrograms.map(p => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('')}
               <option value="__custom__">Other (enter manually)...</option>
             </select>
             <input type="text" id="editTriggerProgram" placeholder="program_name.prg" style="display: none; margin-top: 8px;" />
@@ -3193,9 +3191,10 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     toolbox: savedToolbox(),
     props: opts.props,
     propDefs: PROP_DEFS,
-    fieldNames: [...new Set(model.fields.map(f => f.name))]
+    fieldNames: [...new Set(model.fields.map(f => f.name))],
+    triggerPrograms: availableTriggerPrograms
   };
-  return { body, data };
+  return { body, items: [...boxes, ...texts, ...fields, ...push, ...images, ...previews, ...renderListviews(model)], data };
 }
 
 /** media/preview.css and media/preview.js, read from disk once per session. */
@@ -3229,7 +3228,7 @@ ${assets.css}
   </style>
 </head>
 <body>
-${parts.body}
+${parts.body.replace(ITEMS_PLACEHOLDER, () => parts.items.join(''))}
 <script type="application/json" id="frmData">${json}</script>
 <script>
 ${assets.js}

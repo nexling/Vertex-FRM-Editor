@@ -1,5 +1,5 @@
 // FRM preview page script. Loaded once per page; the extension sends later renders as
-// { command: 'frmUpdate', body, data } messages. The page then patches its body to match the new
+// { command: 'frmUpdate', body, items, data } messages. The page then patches its body to match the new
 // markup, keeping every element that is still there, and runs the page logic again with the new data.
 
 // Bootstrap: runs once per page load
@@ -63,27 +63,56 @@
     return a.nodeType === b.nodeType && a.nodeName === b.nodeName;
   }
 
+  // Styles the page logic measures and writes itself (a text's span, a box's gap). Resetting them to the
+  // markup only for the logic to write the same again costs a full layout, so an element remembers what
+  // the logic made of which markup, and patchAttributes leaves it while both still hold.
+  window.__frmOwnStyle = function(el, write) {
+    var before = el.getAttribute('style');
+    var own = el.__frmStyle;
+    var from = own && own.to === before ? own.from : before;
+    write(el.style);
+    el.__frmStyle = { from: from, to: el.getAttribute('style') };
+  };
+
+  // Whether the new render has tabs: the page logic then sets 'hidden' on every one of these elements
+  var tabbed = false;
+  var TABBED_TYPES = { text: 1, field: 1, pushbutton: 1, image: 1, preview: 1 };
+
+  // Give a grid item's new markup the state the page logic will put back anyway: hidden on this tab, and
+  // the measured span. An unchanged item is then equal to the one in the page and needs no work at all.
+  // el is the element in the page, or null for an item that is new there.
+  function adoptState(item, el) {
+    if (TABBED_TYPES[item.getAttribute('data-type')] === 1) {
+      var hidden = tabbed && !!el && el.classList.contains('hidden');
+      if (item.classList.contains('hidden') !== hidden) item.classList.toggle('hidden', hidden);
+    }
+    var own = el && el.__frmStyle;
+    var style = own && own.from === item.__frmMarkupStyle && own.to === el.getAttribute('style') ? own.to : item.__frmMarkupStyle;
+    if (item.getAttribute('style') !== style) item.setAttribute('style', style);
+  }
+
   function patchAttributes(el, next) {
+    var draggable = next.classList.contains('draggable');
     for (var i = el.attributes.length - 1; i >= 0; i--) {
       var name = el.attributes[i].name;
-      if (!next.hasAttribute(name)) el.removeAttribute(name);
+      // setupDragAndDrop gives every draggable element its tabindex
+      if (!next.hasAttribute(name) && !(draggable && name === 'tabindex')) el.removeAttribute(name);
     }
     for (var j = 0; j < next.attributes.length; j++) {
       var a = next.attributes[j];
-      if (el.getAttribute(a.name) !== a.value) el.setAttribute(a.name, a.value);
+      var value = a.value;
+      var now = el.getAttribute(a.name);
+      if (now === value) continue;
+      if (a.name === 'style') {
+        var own = el.__frmStyle;
+        if (own && own.to === now && own.from === value) continue;
+      }
+      el.setAttribute(a.name, value);
     }
   }
 
-  function patchNode(node, next) {
-    if (node.nodeType !== 1) {
-      if (node.nodeValue !== next.nodeValue) node.nodeValue = next.nodeValue;
-      return;
-    }
-    patchAttributes(node, next);
-    // The page script owns what is inside (the Properties panel): an input there keeps its focus and text
-    if (node.hasAttribute('data-keep-children')) return;
-    patchChildren(node, next, null);
-    // Form controls reset to what the markup says, as freshly created ones would be
+  // Form controls reset to what the markup says, as freshly created ones would be
+  function resetControl(node, next) {
     if (node.nodeName === 'INPUT') {
       if (node.value !== next.value) node.value = next.value;
       if (node.checked !== next.checked) node.checked = next.checked;
@@ -94,8 +123,51 @@
     }
   }
 
+  // The parts of the page made of many small pieces, most of which an update leaves as they are
+  function hasManyPieces(el) {
+    return el.classList.contains('grid') || el.classList.contains('triggers-panel') || el.classList.contains('modal-overlay');
+  }
+
+  // compare: check first whether the whole node is unchanged, which the browser does much faster than the walk below
+  function patchNode(node, next, compare) {
+    if (node.nodeType !== 1) {
+      if (node.nodeValue !== next.nodeValue) node.nodeValue = next.nodeValue;
+      return;
+    }
+    if (compare && node.isEqualNode(next)) {
+      resetControl(node, next);
+      if (node.firstElementChild) {
+        var controls = node.querySelectorAll('input, textarea, select');
+        if (controls.length) {
+          var wantedControls = next.querySelectorAll('input, textarea, select');
+          for (var i = 0; i < controls.length; i++) resetControl(controls[i], wantedControls[i]);
+        }
+      }
+      return;
+    }
+    patchAttributes(node, next);
+    // The page script owns what is inside (the Properties panel): an input there keeps its focus and text
+    if (node.hasAttribute('data-keep-children')) return;
+    patchChildren(node, next, null, compare || hasManyPieces(next));
+    resetControl(node, next);
+  }
+
+  // A copy of a new render's node for the page, with the grid items in place when it holds the grid
+  function copyOf(w) {
+    var copy = document.importNode(w, true);
+    var place = copy.nodeType === 1 && copy.querySelector('frm-items');
+    if (place) {
+      items.forEach(function(item) {
+        adoptState(item, null);
+        place.parentNode.insertBefore(document.importNode(item, true), place);
+      });
+      place.remove();
+    }
+    return copy;
+  }
+
   // Make parent's children match next's children. skip(node) marks children of parent to leave alone.
-  function patchChildren(parent, next, skip) {
+  function patchChildren(parent, next, skip, compare) {
     var old = [];
     var keyed = Object.create(null);
     for (var c = parent.firstChild; c; c = c.nextSibling) {
@@ -110,7 +182,11 @@
       return n;
     }
     var cursor = nextFree(parent.firstChild);
-    var wanted = Array.prototype.slice.call(next.childNodes);
+    var wanted = [];
+    for (var n = next.firstChild; n; n = n.nextSibling) {
+      if (n.nodeName === 'FRM-ITEMS') wanted = wanted.concat(items);
+      else wanted.push(n);
+    }
     for (var i = 0; i < wanted.length; i++) {
       var w = wanted[i];
       var key = keyOf(w);
@@ -121,18 +197,57 @@
       } else if (cursor && !keyOf(cursor) && sameKind(cursor, w)) {
         match = cursor;
       }
+      if (w.__frmMarkupStyle !== undefined) adoptState(w, match);
       if (match) {
         used.add(match);
         if (match === cursor) cursor = nextFree(cursor.nextSibling);
         else parent.insertBefore(match, cursor);
-        patchNode(match, w);
+        patchNode(match, w, compare);
       } else {
-        parent.insertBefore(document.importNode(w, true), cursor);
+        parent.insertBefore(copyOf(w), cursor);
       }
     }
     for (var j = 0; j < old.length; j++) {
       if (!used.has(old[j]) && old[j].parentNode === parent) parent.removeChild(old[j]);
     }
+  }
+
+  // The last update's body and grid items by their markup, so only what changed is parsed again. These
+  // nodes stand for the new render; the page gets copies.
+  var bodyHtml = null, bodyNodes = null;
+  var itemNodes = new Map();
+  // The nodes of the update being applied, which go where <frm-items> is in the body
+  var items = [];
+
+  function buildItems(markup) {
+    var fresh = markup.filter(function(html) { return !itemNodes.has(html); });
+    if (fresh.length) {
+      var tpl = document.createElement('template');
+      tpl.innerHTML = fresh.join('');
+      var made = Array.prototype.slice.call(tpl.content.childNodes);
+      if (made.length !== fresh.length) throw new Error('A grid item is not a single element');
+      fresh.forEach(function(html, i) {
+        var node = made[i];
+        node.remove(); // on its own, so keeping it doesn't keep the others
+        node.__frmMarkupStyle = node.getAttribute('style') || '';
+        if (node.classList.contains('draggable')) node.setAttribute('tabindex', '0'); // as setupDragAndDrop does
+        itemNodes.set(html, node);
+      });
+    }
+    var used = new Map();
+    var nodes = markup.map(function(html) {
+      var node = itemNodes.get(html);
+      if (used.has(html)) {
+        // The same markup twice needs a node each
+        var copy = node.cloneNode(true);
+        copy.__frmMarkupStyle = node.__frmMarkupStyle;
+        return copy;
+      }
+      used.set(html, node);
+      return node;
+    });
+    itemNodes = used;
+    return nodes;
   }
 
   function applyUpdate(msg) {
@@ -146,9 +261,15 @@
       tracked.splice(0).forEach(function(t) { t[0].removeEventListener(t[1], t[2], t[3]); });
       window.__frmHooks = null;
 
-      var tpl = document.createElement('template');
-      tpl.innerHTML = msg.body;
-      patchChildren(document.body, tpl.content, function(n) { return n.nodeName === 'SCRIPT'; });
+      if (msg.body !== bodyHtml) {
+        var tpl = document.createElement('template');
+        tpl.innerHTML = msg.body;
+        bodyHtml = msg.body;
+        bodyNodes = tpl.content;
+      }
+      items = buildItems(msg.items);
+      tabbed = msg.data.tabs.length > 0;
+      patchChildren(document.body, bodyNodes, function(n) { return n.nodeName === 'SCRIPT'; }, false);
 
       window.__frmCarry = carry;
       window.__frmMain(msg.data);
@@ -161,7 +282,7 @@
 
   origAdd.call(window, 'message', function(ev) {
     var msg = ev.data;
-    if (msg && msg.command === 'frmUpdate' && typeof msg.body === 'string' && msg.data) {
+    if (msg && msg.command === 'frmUpdate' && typeof msg.body === 'string' && Array.isArray(msg.items) && msg.data) {
       pending = msg;
       tryApply();
     }
@@ -193,9 +314,22 @@ window.__frmMain = function(D) {
   var WHEEL_NOTCH = 80;
   var wheelAcc = 0;
 
+  // Writing a variable on the root, even the same value, makes the browser restyle the whole page
+  function setRootVar(name, value) {
+    if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
+  }
+
   function setColWidth(){
     try {
-      var size = getComputedStyle(root).getPropertyValue('--frm-font-size').trim() || '14px';
+      var size = root.style.getPropertyValue('--frm-font-size') || getComputedStyle(root).getPropertyValue('--frm-font-size').trim() || '14px';
+      // The width only depends on the font size and the screen's scale; measuring it lays out the whole page
+      var key = size + '@' + window.devicePixelRatio;
+      var known = window.__frmColWidth;
+      if (known && known.key === key) {
+        setRootVar('--col-w', known.width);
+        scheduleFitTextSpans();
+        return;
+      }
       var probe = document.createElement('span');
       probe.textContent = 'A';
       probe.style.position = 'absolute';
@@ -207,7 +341,8 @@ window.__frmMain = function(D) {
       var w = probe.getBoundingClientRect().width || 8;
       w = w - 1;
       probe.remove();
-      root.style.setProperty('--col-w', w + 'px');
+      setRootVar('--col-w', w + 'px');
+      window.__frmColWidth = { key: key, width: w + 'px' };
     } catch { /* ignore */ }
     scheduleFitTextSpans();
   }
@@ -242,8 +377,9 @@ window.__frmMain = function(D) {
       updates.push({ right: right, start: start, show: start < b.width - parseFloat(getComputedStyle(right).right || '0') });
     });
     updates.forEach(function(u) {
-      u.right.style.left = u.start + 'px';
-      u.right.style.display = u.show ? '' : 'none';
+      var left = u.start + 'px', display = u.show ? '' : 'none';
+      if (u.right.style.left === left && u.right.style.display === display) return;
+      window.__frmOwnStyle(u.right, function(style) { style.left = left; style.display = display; });
     });
   }
 
@@ -274,7 +410,9 @@ window.__frmMain = function(D) {
         if (!isFinite(col)) return;
         spans.push({ el: el, value: (col + colOffset(el)) + ' / span ' + Math.max(1, Math.ceil((w + colGap) / m.colPitch - 0.01)) });
       });
-      spans.forEach(function(s) { s.el.style.gridColumn = s.value; });
+      spans.forEach(function(s) {
+        if (s.el.style.gridColumn !== s.value) window.__frmOwnStyle(s.el, function(style) { style.gridColumn = s.value; });
+      });
       fitBoxGaps();
       document.querySelectorAll('.grid > .listview').forEach(updateListviewScroll);
       // Spans changed: refresh which elements reach outside the window
@@ -291,7 +429,7 @@ window.__frmMain = function(D) {
   function applyZoom(z, silent){
     var clamped = snapZoom(z);
     currentZoom = clamped;
-    root.style.setProperty('--frm-font-size', (basePx * currentZoom) + 'px');
+    setRootVar('--frm-font-size', (basePx * currentZoom) + 'px');
     var lbl = document.getElementById('zoomLabel');
     if (lbl) lbl.textContent = Math.round(currentZoom * 100) + '%';
     var zr = document.getElementById('zoomRange');
@@ -382,7 +520,7 @@ window.__frmMain = function(D) {
   function applyGrid(on, silent){
     currentGridOn = !!on;
     // Set alpha: on => 0.8, off => 0
-    try { root.style.setProperty('--gridline-alpha', currentGridOn ? '0.8' : '0'); } catch { /* ignore */ }
+    try { setRootVar('--gridline-alpha', currentGridOn ? '0.8' : '0'); } catch { /* ignore */ }
     var gt = document.getElementById('gridToggle');
     if (gt && gt.tagName === 'INPUT') { (gt).checked = !!currentGridOn; }
     if (!silent && vscodeApi && vscodeApi.postMessage) {
@@ -397,10 +535,15 @@ window.__frmMain = function(D) {
   }
 
 
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(setColWidth);
-  } else {
-    window.addEventListener('load', setColWidth);
+  // Measure again once the page's fonts are in; later runs of this script have them already
+  function fontsLoaded() {
+    window.__frmFontsLoaded = true;
+    window.__frmColWidth = null;
+    setColWidth();
+  }
+  if (!window.__frmFontsLoaded) {
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fontsLoaded);
+    else window.addEventListener('load', fontsLoaded);
   }
   window.addEventListener('resize', scheduleColWidth);
 
@@ -450,20 +593,6 @@ window.__frmMain = function(D) {
 
 
   } catch { /* ignore */ }
-
-  // Initialize to provided initial zoom
-  applyZoom(D.initialZoom, true);
-  // Initialize gridlines from state or provided initial value
-  (function(){
-    var initial = (function(){
-      try {
-        var state = vscodeApi && vscodeApi.getState ? (vscodeApi.getState() || {}) : {};
-        if (typeof state.gridOn === 'boolean') return state.gridOn;
-      } catch { /* ignore */ }
-      return D.initialGridOn;
-    })();
-    applyGrid(initial, true);
-  })();
 
   // Tabs logic
   var tabs = D.tabs;
@@ -662,6 +791,20 @@ window.__frmMain = function(D) {
       });
     }
   }
+
+  // Initialize to provided initial zoom. After the tabs: this measures, and other tabs' elements need no layout
+  applyZoom(D.initialZoom, true);
+  // Initialize gridlines from state or provided initial value
+  (function(){
+    var initial = (function(){
+      try {
+        var state = vscodeApi && vscodeApi.getState ? (vscodeApi.getState() || {}) : {};
+        if (typeof state.gridOn === 'boolean') return state.gridOn;
+      } catch { /* ignore */ }
+      return D.initialGridOn;
+    })();
+    applyGrid(initial, true);
+  })();
 
   // Context menu and element creation functionality
   var contextMenuState = {
@@ -1367,7 +1510,17 @@ window.__frmMain = function(D) {
   }
 
   // Global functions for trigger management
+  // The program choices are added when a dialog opens: there can be hundreds, and few updates are followed by a dialog
+  function fillPrograms(select) {
+    if (!select || select.__frmPrograms === D.triggerPrograms) return;
+    select.__frmPrograms = D.triggerPrograms;
+    var options = document.createDocumentFragment();
+    D.triggerPrograms.forEach(function(name) { options.appendChild(new Option(name, name)); });
+    select.insertBefore(options, select.querySelector('option[value="__custom__"]'));
+  }
+
   function addNewTrigger() {
+    fillPrograms(document.getElementById('triggerProgramSelect'));
     showModal('triggerModal');
   }
 
@@ -1380,6 +1533,7 @@ window.__frmMain = function(D) {
     var editProgramInput = document.getElementById('editTriggerProgram');
     
     if (editProgramSelect && editProgramInput) {
+      fillPrograms(editProgramSelect);
       // Check if the program exists in the dropdown
       var optionExists = false;
       for (var i = 0; i < editProgramSelect.options.length; i++) {
@@ -1973,7 +2127,7 @@ window.__frmMain = function(D) {
     // Add click selection and dragstart listeners to all draggable elements
     document.querySelectorAll('.draggable').forEach(function(element) {
       // Make elements focusable
-      element.setAttribute('tabindex', '0');
+      if (!element.hasAttribute('tabindex')) element.setAttribute('tabindex', '0');
       
       // Add click selection
       element.addEventListener('click', function(e) {
@@ -3160,12 +3314,22 @@ window.__frmMain = function(D) {
     if (!grid) return;
     var maxRow = rows, maxCol = cols;
     Array.prototype.forEach.call(grid.children, function(el) {
-      if (!el.style || !el.style.gridRowStart) return;
-      var endRow = placementEnd(el.style.gridRowStart, el.style.gridRowEnd);
-      var endCol = placementEnd(el.style.gridColumnStart, el.style.gridColumnEnd);
-      el.classList.toggle('frm-overflow', endRow > rows || endCol > cols);
-      if (endRow > maxRow) maxRow = endRow;
-      if (endCol > maxCol) maxCol = endCol;
+      // Reading the placement from el.style is slow with hundreds of elements, so remember it per style
+      var style = el.getAttribute('style');
+      if (!style) return;
+      var ends = el.__frmEnds;
+      if (!ends || ends.style !== style) {
+        ends = el.__frmEnds = {
+          style: style, placed: !!el.style.gridRowStart,
+          row: placementEnd(el.style.gridRowStart, el.style.gridRowEnd),
+          col: placementEnd(el.style.gridColumnStart, el.style.gridColumnEnd)
+        };
+      }
+      if (!ends.placed) return;
+      var over = ends.row > rows || ends.col > cols;
+      if (el.classList.contains('frm-overflow') !== over) el.classList.toggle('frm-overflow', over);
+      if (ends.row > maxRow) maxRow = ends.row;
+      if (ends.col > maxCol) maxCol = ends.col;
     });
     var area = document.querySelector('.form-area');
     if (area) {
@@ -3478,26 +3642,33 @@ window.__frmMain = function(D) {
           minCols: elMinCols(el), colPitch: m.colPitch, rowPitch: m.rowPitch
         };
         try { handle.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+        listenToDrag();
         handle.classList.add('active');
         el.classList.add('el-resizing');
         showLabel(el, start);
       });
 
-      handle.addEventListener('pointermove', function(e) {
-        if (!elResize || elResize.handle !== handle) return;
-        var d = elResize;
-        var dCols = d.colPitch > 0 ? Math.round((e.clientX - d.x) / d.colPitch) : 0;
-        var dRows = d.rowPitch > 0 ? Math.round((e.clientY - d.y) / d.rowPitch) : 0;
-        var b = stretchedBox(d.start, d.dir, dRows, dCols, d.minCols);
-        if (!sameBox(b, d.box)) {
-          d.box = b;
-          applyElBox(el, b);
-        }
-        showLabel(el, d.box);
-      });
+      // Added by the handle's first drag: a large form has over a thousand handles
+      var listening = false;
+      function listenToDrag() {
+        if (listening) return;
+        listening = true;
+        handle.addEventListener('pointermove', function(e) {
+          if (!elResize || elResize.handle !== handle) return;
+          var d = elResize;
+          var dCols = d.colPitch > 0 ? Math.round((e.clientX - d.x) / d.colPitch) : 0;
+          var dRows = d.rowPitch > 0 ? Math.round((e.clientY - d.y) / d.rowPitch) : 0;
+          var b = stretchedBox(d.start, d.dir, dRows, dCols, d.minCols);
+          if (!sameBox(b, d.box)) {
+            d.box = b;
+            applyElBox(el, b);
+          }
+          showLabel(el, d.box);
+        });
+        handle.addEventListener('pointerup', function() { endStretch(true); });
+        handle.addEventListener('pointercancel', function() { endStretch(false); });
+      }
 
-      handle.addEventListener('pointerup', function() { endStretch(true); });
-      handle.addEventListener('pointercancel', function() { endStretch(false); });
       handle.addEventListener('click', function(e) { if (!e.ctrlKey && !e.metaKey && !e.shiftKey) e.stopPropagation(); });
       handle.addEventListener('dragstart', function(e) { e.preventDefault(); });
     });
@@ -3658,7 +3829,10 @@ window.__frmMain = function(D) {
       });
     }
     if (grid && typeof MutationObserver === 'function') {
-      new MutationObserver(syncBoxOwners).observe(grid, { subtree: true, attributes: true, attributeFilter: ['class'] });
+      // The grid stays across updates, so the previous run's observer would keep running beside this one
+      if (window.__frmBoxObserver) window.__frmBoxObserver.disconnect();
+      window.__frmBoxObserver = new MutationObserver(syncBoxOwners);
+      window.__frmBoxObserver.observe(grid, { subtree: true, attributes: true, attributeFilter: ['class'] });
     }
     syncBoxOwners();
     document.querySelectorAll('.grid > .text[data-box-rows][data-text-idx]').forEach(function(t) {

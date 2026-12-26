@@ -271,14 +271,25 @@ function tabIdsOf(statements: Statement[]): number[] {
 /** Previews and backgrounds named in no tab's list are on every tab. */
 const NO_LIST_IS_ALL = ['preview', 'bgimage'];
 
-function readTabs(lines: string[], statements: Statement[], type: string, index: number, tabIds: number[]): string {
-  const kind = itemKind(type === 'pushbutton' ? 'button' : type);
-  const listed = new Set<number>();
+/** The tabs whose opt_* lists name each element, by `kind:index`. */
+function tabsByElement(lines: string[], statements: Statement[]): Map<string, Set<number>> {
+  const listed = new Map<string, Set<number>>();
   for (const s of statements) {
-    if (s.valueStart < 0 || s.index === undefined || optListKind(s.keyword) !== kind) continue;
-    if (listTokens(lines, s).some(t => Number(t.text) === index)) listed.add(s.index);
+    const kind = optListKind(s.keyword);
+    if (!kind || s.valueStart < 0 || s.index === undefined) continue;
+    for (const t of listTokens(lines, s)) {
+      const key = `${kind}:${Number(t.text)}`;
+      const tabs = listed.get(key);
+      if (tabs) tabs.add(s.index);
+      else listed.set(key, new Set([s.index]));
+    }
   }
-  const on = tabIds.filter(id => listed.has(id));
+  return listed;
+}
+
+function readTabs(listed: Map<string, Set<number>>, type: string, index: number, tabIds: number[]): string {
+  const own = listed.get(`${itemKind(type)}:${index}`);
+  const on = tabIds.filter(id => own?.has(id));
   if (on.length === tabIds.length || (!on.length && NO_LIST_IS_ALL.includes(type))) return 'all';
   return on.join(' ');
 }
@@ -296,6 +307,7 @@ function groupsOf(lines: string[], statements: Statement[]): Array<{ s: Statemen
 export function readElementProps(lines: string[]): Record<string, ElementProps> {
   const statements = parseStatements(lines);
   const tabIds = tabIdsOf(statements);
+  const listed = tabsByElement(lines, statements);
   const groups = groupsOf(lines, statements);
   const backgrounds = new Map(findBackgrounds(lines).map(b => [b.index, b]));
   const out: Record<string, ElementProps> = {};
@@ -358,7 +370,7 @@ export function readElementProps(lines: string[]): Record<string, ElementProps> 
         break;
       }
     }
-    if (tabIds.length && type !== 'listview') values.tabs = readTabs(lines, statements, type, s.index, tabIds);
+    if (tabIds.length && type !== 'listview') values.tabs = readTabs(listed, type, s.index, tabIds);
     out[keyOf({ type, index: s.index })] = bottomBar ? { values, bottomBar } : { values };
   }
   return out;
