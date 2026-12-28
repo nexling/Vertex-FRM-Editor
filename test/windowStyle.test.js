@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { windowLook, lookHeader, fieldNotDrawn, fieldShape, windowChrome } = require('../out/windowStyle.js');
+const { windowLook, lookHeader, fieldNotDrawn, fieldShape, windowChrome, portSize, hasPages, automaticCols, windowFonts } = require('../out/windowStyle.js');
 
 test('the look follows vxdbase_winstyle and revision', () => {
   assert.equal(windowLook('only', undefined), 'only');
@@ -8,7 +8,8 @@ test('the look follows vxdbase_winstyle and revision', () => {
   assert.equal(windowLook('VXUI', undefined), 'vxui');
   assert.equal(windowLook('VXUI', 1), 'vxui');
   assert.equal(windowLook('vxui', 2), 'vxuirev2');
-  assert.equal(windowLook(undefined, undefined), 'vxui');
+  assert.equal(windowLook(undefined, undefined), 'only');
+  assert.equal(windowLook(undefined, 2), 'only');
   assert.deepEqual(lookHeader('vxuirev2'), ['vxdbase_winstyle= VXUI', 'revision= 2']);
   assert.deepEqual(lookHeader('only'), ['vxdbase_winstyle= only']);
 });
@@ -46,7 +47,17 @@ test('fields Vertex does not draw', () => {
 test('menu, status bar and the window\'s own buttons', () => {
   const names = c => c.buttons.map(b => b.name).join(' ');
   const all = 'save_button= 1\nhelp_button= 1';
-  assert.deepEqual(windowChrome('', 'only'), { menu: true, statusBar: 'NONE', buttons: [{ name: 'ok', label: undefined }, { name: 'cancel', label: undefined }] });
+  const only = 'vxdbase_winstyle= only\n';
+  assert.deepEqual(windowChrome(only, 'only'), {
+    menu: true, statusBar: 'NONE', buttons: [{ name: 'ok', label: undefined }, { name: 'cancel', label: undefined }],
+    bottomButtons: true, topButtons: false, sized: true,
+  });
+  // Without a style: OK and Cancel under the menu, no port_size; with tabs they are at the bottom too
+  const placed = (text, tabs) => { const c = windowChrome(text, 'only', tabs); return [c.topButtons, c.bottomButtons, c.sized]; };
+  assert.deepEqual(placed('port_size= 10 20', false), [true, false, false]);
+  assert.deepEqual(placed('port_size= 10 20', true), [true, true, false]);
+  assert.deepEqual(placed(only + 'port_size= 10 20', true), [false, true, true]);
+  assert.deepEqual(placed(only + 'port_size= 0 0', true), [true, true, true]);
   assert.equal(windowChrome('has_pulldowns= 0 ! none', 'only').menu, false);
   assert.equal(windowChrome('has_pulldowns= 1', 'vxui').menu, false);
   assert.equal(names(windowChrome(all, 'only')), 'ok cancel');
@@ -56,4 +67,28 @@ test('menu, status bar and the window\'s own buttons', () => {
   assert.equal(windowChrome('status_bar=NONE !·style', 'vxui').statusBar, 'NONE');
   assert.equal(windowChrome('status_bar= dialog', 'vxui').statusBar, 'DIALOG');
   assert.equal(windowChrome('', 'vxuirev2').statusBar, 'FRAME');
+});
+
+test('the last port_size counts', () => {
+  assert.deepEqual(portSize('port_size= 0 0\r\ntext_font= 5\r\nport_size= 15  120\r\n'), { rows: 15, cols: 120 });
+  assert.equal(portSize('! port_size= 1 2'), undefined);
+});
+
+test('pages with only opt_ lists are tabs in VXUI', () => {
+  assert.equal(hasPages('opt_text(1)= 1', 'vxui'), true);
+  assert.equal(hasPages('opt_text(1)= 1', 'only'), false);
+  assert.equal(hasPages('page_header(1)= {A}', 'only'), true);
+  assert.equal(hasPages('text(1)= 1 1 "opt_text(1)= 1"', 'vxui'), false);
+});
+
+test('automatic width', () => {
+  assert.equal(automaticCols('vxui', []), 1);
+  assert.equal(automaticCols('vxui', [{ col: 3, cols: 10, kind: 'field' }, { col: 20, cols: 10, kind: 'other' }]), 33);
+  assert.equal(automaticCols('only', [{ col: 3, cols: 10, kind: 'field' }]), 16);
+});
+
+test('fonts', () => {
+  const plain = windowFonts('vxdbase_winstyle= only', 'only');
+  assert.deepEqual([plain.text, plain.field], ['courier', 'courier']);
+  assert.deepEqual(Object.values(windowFonts('text_font= 1', 'vxui')), ['sans', 'sans']);
 });

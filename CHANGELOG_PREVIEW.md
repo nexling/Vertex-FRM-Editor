@@ -7,8 +7,18 @@
 - The preview draws a form the way Vertex BD shows it for its `vxdbase_winstyle`: `only`, `VXUI`, and `VXUI` with `revision= 2`. Fonts, cell size, window frame, menu, status bar, OK/Cancel/Save/Help, dropdowns, required and list-only fields follow the style, measured from Vertex screenshots.
 - What a style ignores is ignored in the preview too: `only` prints `#[rows,cols]*` as text instead of drawing a box, and only `VXUI` revision 2 has multi-line and frameless fields. In `VXUI` without `revision= 2` an unlocked field is a dropdown only when something follows its ignore value (values, `7 0`, even a comment).
 
+- Option buttons (`option_button=`) are drawn above the form, in rows as `NEWROW` makes them.
+- Relative positions (`text(2)= d1 d0 ...`) are drawn where they end up, and stay relative when you edit: moving, adding or deleting an element rewrites the distances after it, so nothing else moves.
+- Brace texts show what Vertex prints: `{KEY "default"}`, sums like `{KEY+": "}`, the form's own `set KEY "text"` lines (for language 1) and tooltip texts `{TIP~KEY}`.
+- In `VXUI`, pages that only have `opt_*` lists and no `page_header` are tabs named `Page 1`, `Page 2`, ..., as in Vertex.
+
 ### Changed
 
+- A form without `vxdbase_winstyle` is drawn like `only`, no longer like `VXUI`: Vertex puts OK and Cancel under the menu and ignores `port_size` there.
+- `text_font` and `field_font` set the fonts of an `only` form. Microsoft Sans Serif is spaced as tightly as in Vertex, so labels end where they do there.
+- List views look like Vertex's: white headings, filter buttons, 17-pixel rows and the current row with required columns in pink. An `only` form shows no table, because Vertex doesn't.
+- Pictures keep their proportions, are only ever scaled down, and lie behind labels, fields and boxes. Previews show the cross, white area or 3D window Vertex shows before a program draws in them.
+- Automatic sizes (`port_size= 0 0`) follow Vertex's own rules, and of several `port_size` lines the last one counts.
 - Buttons on row 100 sit at their column in the bottom bar, as in Vertex. Buttons at columns such as 0, 1 and 2 therefore overlap; hover one to bring it to the front.
 - On a form with tabs, texts, fields, buttons and images named in no `opt_*` list are shown on every tab, as in Vertex; they used to be hidden. The Properties panel shows them as on all tabs.
 - A tab with nothing assigned to it is greyed out, because Vertex doesn't show it.
@@ -16,6 +26,7 @@
 
 ### Fixed
 
+- The dashed outline for elements outside `port_size` no longer appears for boxes that fit, for elements on another tab, or for elements put at 1000.
 - A field without an ignore value no longer makes the field on the next line disappear, and dropdown values on `\` continuation lines are read.
 
 ## 2026-12-26

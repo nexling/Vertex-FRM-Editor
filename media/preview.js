@@ -587,6 +587,7 @@ window.__frmMain = function(D) {
       el.querySelectorAll('.lv-col').forEach(function(col) {
         var at = shown.indexOf(col.getAttribute('data-col-pos'));
         col.classList.toggle('hidden', at < 0);
+        col.classList.toggle('lv-first', at === 0);
         col.style.order = at < 0 ? '' : String(at);
       });
       updateListviewScroll(el);
@@ -598,7 +599,7 @@ window.__frmMain = function(D) {
     var cols = el.querySelector('.lv-cols');
     var bar = el.querySelector('.lv-hscroll');
     if (!cols || !bar) return;
-    var over = cols.scrollWidth > cols.clientWidth + 1;
+    var over = cols.scrollWidth > cols.clientWidth + 4;
     bar.classList.toggle('hidden', !over);
     el.classList.toggle('lv-overflow', over);
     var thumb = bar.querySelector('.lv-thumb');
@@ -1560,6 +1561,19 @@ window.__frmMain = function(D) {
       cols: Math.max(1, Math.min(maxCols, Math.round(width * scale / colW)))
     };
   }
+
+  // Pictures are drawn at their own size unless their cells are smaller; the styles need that size to zoom it
+  document.querySelectorAll('.grid > .image > img').forEach(function(img) {
+    var measure = function() {
+      if (!img.naturalWidth) return;
+      window.__frmOwnStyle(img, function(style) {
+        style.setProperty('--nw', img.naturalWidth);
+        style.setProperty('--nh', img.naturalHeight);
+      });
+    };
+    img.addEventListener('load', measure);
+    if (img.complete) measure();
+  });
 
   // ---- Drawing backgrounds ------------------------------------------------------------------------
   // Pictures by address: { w, h, keyed }, keyed = the picture with its top left pixel's colour removed
@@ -3246,10 +3260,13 @@ window.__frmMain = function(D) {
         };
       }
       if (!ends.placed) return;
-      var over = ends.row > rows || ends.col > cols;
+      // Not on this tab, or put at 1000 to hide it: no part of the window. A box ends half a row before its last cell
+      var apart = el.classList.contains('hidden') || ends.row >= 1000 || ends.col >= 1000;
+      var row = el.classList.contains('box') ? ends.row - 1 : ends.row;
+      var over = !apart && (row > rows || ends.col > cols);
       if (el.classList.contains('frm-overflow') !== over) el.classList.toggle('frm-overflow', over);
-      if (ends.row > maxRow) maxRow = ends.row;
-      if (ends.col > maxCol) maxCol = ends.col;
+      if (over && row > maxRow) maxRow = row;
+      if (over && ends.col > maxCol) maxCol = ends.col;
     });
     var area = document.getElementById('gridFrame');
     if (area) {

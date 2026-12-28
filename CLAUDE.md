@@ -32,7 +32,7 @@ Live, editable webview preview plus language features for Vertex FRM form files 
 | Disk caches, watchers | section `Disk lookup caches`, `startAssetWatchers`, `scanTriggerPrograms` |
 | HTML rendering | `renderListviews`, `renderPreview` (~570 lines), `renderPreviewPage` |
 
-Logic that is already split out (read these instead when they cover the task): `elementProps.ts` (Properties panel model), `windowStyle.ts` (what `only` / `VXUI` / `VXUI` revision 2 show and ignore), `elementEdits.ts`, `elementLookup.ts`, `formClipboard.ts`, `frmSections.ts`, `frmStatements.ts`, `backgrounds.ts`, `listview.ts`, `renumber.ts`, `diagnostics.ts`, `keywords.ts` / `languageFeatures.ts` / `keywordContext.ts` (text-editor features). New logic goes in such a module with a test in `test/`, not in `extension.ts`.
+Logic that is already split out (read these instead when they cover the task): `elementProps.ts` (Properties panel model), `windowStyle.ts` (what `only` / `VXUI` / `VXUI` revision 2 show and ignore), `optionButtons.ts` (`option_button=` rows), `formText.ts` (brace texts, `set KEY`), `relativePositions.ts` (`d1 d0` positions; edits go through `editLines` / `replaceLines`), `elementEdits.ts`, `elementLookup.ts`, `formClipboard.ts`, `frmSections.ts`, `frmStatements.ts`, `backgrounds.ts`, `listview.ts`, `renumber.ts`, `diagnostics.ts`, `keywords.ts` / `languageFeatures.ts` / `keywordContext.ts` (text-editor features). New logic goes in such a module with a test in `test/`, not in `extension.ts`.
 
 ### media/preview.js (webview script, one IIFE)
 

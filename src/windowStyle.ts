@@ -3,9 +3,9 @@
 
 export type WindowLook = 'only' | 'vxui' | 'vxuirev2';
 
-/** A form without vxdbase_winstyle is drawn as VXUI, as elsewhere in the preview (not checked in Vertex). */
+/** A form without vxdbase_winstyle looks like 'only', whatever its revision; windowChrome has the differences. */
 export function windowLook(winstyle: string | undefined, revision: number | undefined): WindowLook {
-  if (/^only\b/i.test(winstyle ?? '')) return 'only';
+  if (!/^vxui\b/i.test(winstyle ?? '')) return 'only';
   return revision === 2 ? 'vxuirev2' : 'vxui';
 }
 
@@ -63,11 +63,70 @@ export interface WindowButton {
 export interface WindowChrome {
   menu: boolean;
   statusBar: 'NONE' | 'FRAME' | 'DIALOG';
-  /** The window's own buttons at the bottom right, in order. */
+  /** The window's own buttons, in order. */
   buttons: WindowButton[];
+  /** They are at the bottom right. */
+  bottomButtons: boolean;
+  /** They are (also) above the form. */
+  topButtons: boolean;
+  /** port_size counts. Without vxdbase_winstyle the window always fits its content. */
+  sized: boolean;
 }
 
-export function windowChrome(text: string, look: WindowLook): WindowChrome {
+export type FormFont = 'courier' | 'courier-bold' | 'bold' | 'sans' | 'arial';
+
+/** The fonts of an 'only' window: text_font for texts and OK/Cancel, field_font for the form's buttons. VXUI ignores both. */
+export function windowFonts(text: string, look: WindowLook): { text: FormFont; field: FormFont } {
+  const font = (name: string): FormFont => {
+    if (look !== 'only') return 'sans';
+    const n = text.match(new RegExp(`^[ \\t]*${name}[ \\t]*=[ \\t]*(\\d+)`, 'im'))?.[1];
+    return ({ 3: 'courier-bold', 4: 'bold', 5: 'sans', 6: 'arial' } as Record<string, FormFont>)[n ?? ''] ?? 'courier';
+  };
+  return { text: font('text_font'), field: font('field_font') };
+}
+
+// Pixels per character of Microsoft Sans Serif 11, from the space on
+const SANS_WIDTHS = '33466A72444634336666666666336666A7788779836769897987787A777333564666663663363966664636686664346';
+
+/** About how wide a label is, in native pixels. The page measures the real width; this is for the automatic size. */
+export function labelWidth(label: string, font: FormFont): number {
+  if (font.startsWith('courier')) return label.length * 7;
+  let width = 0;
+  for (const c of label) {
+    const w = SANS_WIDTHS[c.charCodeAt(0) - 32] ?? '6';
+    width += w === 'A' ? 10 : Number(w);
+  }
+  return Math.round(width * (font === 'bold' ? 1.35 : 1));
+}
+
+/** An element on the grid: its first column, its width in columns, and what it is. */
+export interface PlacedWidth { col: number; cols: number; kind: 'text' | 'field' | 'dropdown' | 'button' | 'check' | 'other'; }
+
+/**
+ * The columns of a window without a port_size width. VXUI keeps the same room to the right of the content
+ * as there is to the left of it; the others end a few columns after it.
+ */
+export function automaticCols(look: WindowLook, elements: PlacedWidth[]): number {
+  if (!elements.length) return 1;
+  const end = (e: PlacedWidth) => e.col + e.cols - 1;
+  if (look !== 'only') return Math.ceil(Math.max(...elements.map(end)) + Math.min(...elements.map(e => e.col)) + 1 - 0.2);
+  const room = { text: 4, field: 4, dropdown: 1, button: 0, check: 3, other: 0 };
+  return Math.ceil(Math.max(...elements.map(e => end(e) + room[e.kind])) - 0.2);
+}
+
+/** port_size= rows columns. Of several, Vertex uses the last. */
+export function portSize(text: string): { rows: number; cols: number } | undefined {
+  const last = [...text.matchAll(/^[ \t]*port_size[ \t]*=[ \t]*(\d+)[ \t]+(\d+)/gim)].pop();
+  return last && { rows: Number(last[1]), cols: Number(last[2]) };
+}
+
+/** Whether the window has tabs: page_header, or in VXUI any opt_ list for a page. */
+export function hasPages(text: string, look: WindowLook): boolean {
+  return /^[ \t]*page_header[ \t]*\([ \t]*\d+[ \t]*\)[ \t]*=/im.test(text)
+    || (look !== 'only' && /^[ \t]*opt_(?:text|field|pushbutton|button|image|preview)[ \t]*\([ \t]*\d+[ \t]*\)[ \t]*=/im.test(text));
+}
+
+export function windowChrome(text: string, look: WindowLook, hasTabs = false): WindowChrome {
   const setting = (name: string) => text.match(new RegExp(`^[ \\t]*${name}[ \\t]*=[ \\t]*("[^"\\r\\n]*"|\\{[^}\\r\\n]*\\}|[^\\s!]+)`, 'im'))?.[1];
   const on = (name: string, byDefault: boolean) => {
     const value = setting(name);
@@ -79,10 +138,15 @@ export function windowChrome(text: string, look: WindowLook): WindowChrome {
   // 'only' windows don't show these two, even when they are switched on
   if (look !== 'only' && on('save_button', false)) names.push('save');
   if (look !== 'only' && on('help_button', false)) names.push('help');
+  const styled = setting('vxdbase_winstyle') !== undefined;
+  const autoHeight = !portSize(text)?.rows;
   const bar = (setting('status_bar') ?? 'FRAME').toUpperCase();
   return {
     menu: look === 'only' && on('has_pulldowns', true),
     statusBar: look === 'only' || bar === 'NONE' ? 'NONE' : bar === 'DIALOG' ? 'DIALOG' : 'FRAME',
-    buttons: names.map(name => ({ name, label: setting(`${name}_label`) }))
+    buttons: names.map(name => ({ name, label: setting(`${name}_label`) })),
+    bottomButtons: styled || hasTabs,
+    topButtons: look === 'only' && (hasTabs ? !styled || autoHeight : !styled),
+    sized: styled
   };
 }

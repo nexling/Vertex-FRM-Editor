@@ -15,7 +15,10 @@ import {
 import { Background, BackgroundEdit, addBackground, findBackgrounds, imageCandidates, isTif, parseColor, validTabs } from './backgrounds';
 import { convertButtons, registerLanguageFeatures, usesMixedButtons } from './languageFeatures';
 import { EXO_FIELD, Listview, columnOrder, hasNoColumnHeaders, listviewTabs, parseFilterRow, parseListviews } from './listview';
-import { fieldNotDrawn, fieldShape, FieldShape, lookHeader, windowChrome, WindowChrome, windowLook, WindowLook } from './windowStyle';
+import { automaticCols, fieldNotDrawn, fieldShape, FieldShape, FormFont, hasPages, labelWidth, lookHeader, PlacedWidth, portSize, windowChrome, WindowChrome, windowFonts, windowLook, WindowLook } from './windowStyle';
+import { absolutePositions, keepRelativePositions } from './relativePositions';
+import { braceText, formStrings } from './formText';
+import { OptionButton, parseOptionButtons } from './optionButtons';
 import { hasNoExtension, hasPreviewableForm, looksLikeVertexForm } from './formDetection';
 import { ElementProps, PROP_DEFS, PropDef, readElementProps, setElementFlag, setElementProp } from './elementProps';
 import {
@@ -42,7 +45,7 @@ export function activate(context: vscode.ExtensionContext) {
   // preview needs now instead of while it opens. Deferred so activation itself stays quick.
   setTimeout(() => {
     const t0 = Date.now();
-    loadTranslations();
+    loadCatalogue('userprompt1.xml');
     if (extensionUri) getPageAssets(mediaRoot());
     log?.info(`Warm-up: translations and page assets loaded in ${Date.now() - t0} ms`);
   }, 0);
@@ -591,10 +594,27 @@ function queueEdit(doc: vscode.TextDocument, run: () => void | Thenable<unknown>
   editQueueByDoc.set(key, queued);
 }
 
+/** The document's lines for an edit, with relative positions (d1 d0) as plain numbers; replaceLines writes them back relative. */
+function editLines(doc: vscode.TextDocument): string[] {
+  return absolutePositions(doc.getText().split(/\r?\n/));
+}
+
 /** Replace the whole text in one undo step. */
 function replaceLines(doc: vscode.TextDocument, lines: string[]): Thenable<boolean> {
   const edit = new vscode.WorkspaceEdit();
-  edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), lines.join('\n'));
+  const written = keepRelativePositions(doc.getText().split(/\r?\n/), lines);
+  edit.replace(doc.uri, new vscode.Range(0, 0, doc.lineCount, 0), written.join('\n'));
+  return vscode.workspace.applyEdit(edit);
+}
+
+/** Replace one line of editLines; other lines only change where they are placed relative to it. */
+function replaceLine(doc: vscode.TextDocument, lines: string[], index: number, line: string): Thenable<boolean> {
+  const source = doc.getText().split(/\r?\n/);
+  const written = keepRelativePositions(source, lines.map((l, i) => i === index ? line : l));
+  const edit = new vscode.WorkspaceEdit();
+  written.forEach((l, i) => {
+    if (l !== source[i]) edit.replace(doc.uri, new vscode.Range(i, 0, i, source[i].length), l);
+  });
   return vscode.workspace.applyEdit(edit);
 }
 
@@ -645,7 +665,7 @@ function handleSetProps(doc: vscode.TextDocument, panel: vscode.WebviewPanel, ms
   if (!edits.length) return;
   const session = typeof msg.session === 'string' ? msg.session : '';
   queueEdit(doc, async () => {
-    let lines = doc.getText().split(/\r?\n/);
+    let lines = editLines(doc);
     const failed: string[] = [];
     for (const e of edits) {
       const ref = { type: e.type, index: e.index };
@@ -654,7 +674,7 @@ function handleSetProps(doc: vscode.TextDocument, panel: vscode.WebviewPanel, ms
       else failed.push(`${e.type}(${e.index})`);
     }
     if (failed.length) showNotice(panel, `Could not change ${[...new Set(failed)].join(', ')}`);
-    if (!await writePropLines(doc, lines, session)) vscode.window.showErrorMessage('Failed to write the change');
+    if (!await writePropLines(doc, keepRelativePositions(doc.getText().split(/\r?\n/), lines), session)) vscode.window.showErrorMessage('Failed to write the change');
   });
 }
 
@@ -671,7 +691,7 @@ function handleMoveElements(doc: vscode.TextDocument, panel: vscode.WebviewPanel
     let moved = false;
     try {
       const text = doc.getText();
-      const { lines, failed } = moveElements(text.split(/\r?\n/), moves);
+      const { lines, failed } = moveElements(editLines(doc), moves);
       if (failed.length) vscode.window.showErrorMessage(`Could not move ${refNames(failed)}`);
       // The preview already drew the move itself (unless it came from the hidden-field list),
       // so mark the resulting text as shown and let the debounced refresh skip it.
@@ -694,7 +714,7 @@ function handleDeleteElements(doc: vscode.TextDocument, msg: ElementsMessage) {
   const triggers = validTriggerRefs(msg.triggers);
   if (!refs.length && !triggers.length) return;
   queueEdit(doc, async () => {
-    const { lines, deleted, deletedTriggers } = deleteStatements(doc.getText().split(/\r?\n/), refs, triggers);
+    const { lines, deleted, deletedTriggers } = deleteStatements(editLines(doc), refs, triggers);
     if (!deleted.length && !deletedTriggers) {
       vscode.window.showErrorMessage(`Could not find ${[refNames(refs), triggers.length ? count(triggers.length, 'trigger') : ''].filter(Boolean).join(', ')}`);
       return;
@@ -718,7 +738,7 @@ function handleCopyElements(doc: vscode.TextDocument, panel: vscode.WebviewPanel
   const refs = validRefs<ElementRef>(msg.elements);
   const triggers = validTriggerRefs(msg.triggers);
   queueEdit(doc, async () => {
-    const source = doc.getText().split(/\r?\n/);
+    const source = editLines(doc);
     const copied = copyStatements(source, refs, triggers);
     if (!copied.count) {
       showNotice(panel, `Nothing found to ${cut ? 'cut' : 'copy'}`);
@@ -738,7 +758,7 @@ function statementSize(statement: string[], look: WindowLook): { rows: number; c
   const text = [...lookHeader(look), ...statement].join('\n');
   const model = parseFrm(text);
   const at = [...model.texts, ...model.fields, ...model.pushbuttons, ...model.images, ...model.previews][0];
-  return at ? { rows: Math.max(1, model.rows - at.row + 1), cols: Math.max(1, model.cols - at.col + 1) } : { rows: 1, cols: 1 };
+  return at ? { rows: Math.max(1, model.rows - at.row + 1), cols: Math.max(1, Math.ceil(model.contentCols) - at.col + 1) } : { rows: 1, cols: 1 };
 }
 
 /** Add the elements and triggers on the clipboard. The preview is told up front to select them once it re-renders. */
@@ -749,7 +769,7 @@ function handlePasteElements(doc: vscode.TextDocument, panel: vscode.WebviewPane
     const text = await vscode.env.clipboard.readText();
     const own = lastCopy && lastCopy.uri === doc.uri.toString() && lastCopy.text === text.replace(/\r\n/g, '\n') ? lastCopy : undefined;
     const look = parseFrm(doc.getText()).look;
-    const pasted = pasteStatements(doc.getText().split(/\r?\n/), text, {
+    const pasted = pasteStatements(editLines(doc), text, {
       cell: msg.cell && int(msg.cell.row) && int(msg.cell.col) ? msg.cell : null,
       rows: msg.rows, cols: msg.cols,
       tabId: typeof msg.tabId === 'number' && Number.isInteger(msg.tabId) ? msg.tabId : null,
@@ -784,7 +804,7 @@ function handleDuplicateElements(doc: vscode.TextDocument, panel: vscode.Webview
   const items = validRefs(msg.elements, isCopy);
   if (!items.length) return;
   queueEdit(doc, async () => {
-    const { lines, copies, failed } = duplicateElements(doc.getText().split(/\r?\n/), items);
+    const { lines, copies, failed } = duplicateElements(editLines(doc), items);
     if (failed.length) vscode.window.showWarningMessage(`Could not duplicate ${refNames(failed)}`);
     if (!copies.size) return;
     const keys = [...copies.values()];
@@ -800,8 +820,8 @@ function handleAddElement(doc: vscode.TextDocument, panel: vscode.WebviewPanel, 
   queueEdit(doc, async () => {
     const text = doc.getText();
     const added = msg.elementType === 'bgimage'
-      ? addBackground(text.split(/\r?\n/), msg.background ?? {}, validTabs(msg.tabIds))
-      : addElement(text.split(/\r?\n/), msg, parseFrm(text).winstyle);
+      ? addBackground(editLines(doc), msg.background ?? {}, validTabs(msg.tabIds))
+      : addElement(editLines(doc), msg, parseFrm(text).winstyle);
     if (!added) {
       vscode.window.showErrorMessage(`Failed to add ${msg.elementType}`);
       return;
@@ -884,7 +904,7 @@ function handleSetPortSize(doc: vscode.TextDocument, msg: PortSizeMessage) {
     const portRegex = /^(\s*port_size\s*=\s*)(\d+)(\s+)(\d+)/i;
     let lineIndex = -1;
     for (let i = 0; i < lines.length; i++) {
-      if (/^\s*port_size\s*=/i.test(lines[i])) { lineIndex = i; break; }
+      if (/^\s*port_size\s*=/i.test(lines[i])) lineIndex = i; // the last one counts
     }
     const current = lineIndex !== -1 ? lines[lineIndex].match(portRegex) : null;
     const curRows = current ? Number(current[2]) : 0;
@@ -962,8 +982,9 @@ function handleResizeElement(doc: vscode.TextDocument, msg: ResizeElementMessage
     } else {
       return;
     }
-    for (let i = 0; i < doc.lineCount; i++) {
-      const line = doc.lineAt(i).text;
+    const lines = editLines(doc);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       const m = line.match(lineRegex);
       if (!m || Number(m[2]) !== msg.index) continue;
       let rest = line.slice(m[0].length);
@@ -974,9 +995,7 @@ function handleResizeElement(doc: vscode.TextDocument, msg: ResizeElementMessage
       }
       const newLine = rewrite(m) + rest;
       if (newLine === line) return;
-      const edit = new vscode.WorkspaceEdit();
-      edit.replace(doc.uri, new vscode.Range(i, 0, i, line.length), newLine);
-      return vscode.workspace.applyEdit(edit).then(success => {
+      return replaceLine(doc, lines, i, newLine).then(success => {
         if (!success) vscode.window.showErrorMessage(`Failed to resize ${type}(${msg.index})`);
       });
     }
@@ -994,8 +1013,9 @@ function handleSetTextBox(doc: vscode.TextDocument, msg: TextBoxMessage) {
     const adding = msg.boxRows != null;
     if (adding && (!int(msg.boxRows, 1) || !int(msg.boxCols, 1))) return;
     const lineRegex = /^(\s*text\s*\(\s*(\d+)\s*\)\s*=\s*\d+\s+)(\d+)(\s+)(.*)$/i;
-    for (let i = 0; i < doc.lineCount; i++) {
-      const line = doc.lineAt(i).text;
+    const lines = editLines(doc);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       const m = line.match(lineRegex);
       if (!m || Number(m[2]) !== msg.index) continue;
       let value = m[5];
@@ -1029,9 +1049,7 @@ function handleSetTextBox(doc: vscode.TextDocument, msg: TextBoxMessage) {
       }
       const newLine = m[1] + msg.col + m[4] + value;
       if (newLine === line) return;
-      const edit = new vscode.WorkspaceEdit();
-      edit.replace(doc.uri, new vscode.Range(i, 0, i, line.length), newLine);
-      vscode.workspace.applyEdit(edit).then(success => {
+      replaceLine(doc, lines, i, newLine).then(success => {
         if (!success) vscode.window.showErrorMessage(`Failed to update the box on text(${msg.index})`);
       });
       return;
@@ -1319,7 +1337,7 @@ function updateWebview(panel: vscode.WebviewPanel, doc: vscode.TextDocument) {
   const availableTriggerPrograms = getAvailableTriggerPrograms();
   const showZoomControls = vscode.workspace.getConfiguration('vertexFrmPreview').get<boolean>('showZoomControls', true);
   const mixedButtons = !mixedButtonsDismissed.has(key) && usesMixedButtons(text);
-  const props = readElementProps(text.split(/\r?\n/));
+  const props = readElementProps(editLines(doc));
   const parts = renderPreview(model, { initialZoom, initialActiveTab: initialTab, initialGridOn, availableTriggerPrograms, showZoomControls, unindexed, mixedButtons, props });
   shownTextByDoc.set(doc.uri.toString(), text);
   if (readyPanels.has(panel)) {
@@ -1455,6 +1473,10 @@ interface FrmModel {
   winstyle?: string; // vxdbase_winstyle value (e.g., 'VXUI' or 'only')
   revision?: number; // revision value (1 or 2) affects group format
   look: WindowLook; // how the two above make Vertex draw the form
+  fonts: { text: FormFont; field: FormFont };
+  optionButtons: OptionButton[][]; // rows of buttons above the form
+  strings: Record<string, string>; // the form's own set KEY "text" values
+  contentCols: number; // last column with something on it
   chrome: WindowChrome; // menu, status bar and the window's own buttons
   texts: FrmText[];
   fields: FrmField[];
@@ -1621,6 +1643,11 @@ function sortSectionUnits(section: Section, units: SectionUnit[]): void {
   });
 }
 
+/** Sort without moving elements placed relative to the one before them. */
+function sortKeepingPlaces(lines: string[]): string[] {
+  return keepRelativePositions(lines, sortFrmSections(absolutePositions(lines)));
+}
+
 function sortSectionsCommand() {
   const editor = vscode.window.activeTextEditor;
   if (!editor || !isFrmFile(editor.document)) {
@@ -1630,7 +1657,7 @@ function sortSectionsCommand() {
   const doc = editor.document;
   const text = doc.getText();
   const eol = doc.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n';
-  const newText = sortFrmSections(text.split(/\r?\n/)).join(eol);
+  const newText = sortKeepingPlaces(text.split(/\r?\n/)).join(eol);
   if (newText === text) {
     vscode.window.showInformationMessage('FRM sections are already in order.');
     return;
@@ -1641,7 +1668,9 @@ function sortSectionsCommand() {
 }
 
 function parseFrm(src: string): FrmModel {
-  const text = src.replace(/\r\n?/g, '\n');
+  const text = absolutePositions(src.replace(/\r\n?/g, '\n').split('\n')).join('\n');
+  const strings = formStrings(text);
+  const normalizeBraceText = (expr: string) => formBraceText(expr, strings);
   const continued = joinContinuedLines(text);
   // header="literal" or header={TITLE or expression}; resolve brace form through translation-aware normalizer
   const headerMatch = text.match(/header\s*=\s*(?:"([^"]*)"|\{([^}]*)\})/i);
@@ -1649,9 +1678,7 @@ function parseFrm(src: string): FrmModel {
     ? (headerMatch[1] != null ? headerMatch[1] : normalizeBraceText(headerMatch[2].trim()))
     : 'FRM Preview';
   // port_size= rows cols (0 means auto in that direction)
-  const portMatch = text.match(/^\s*port_size\s*=\s*(\d+)\s+(\d+)/im);
-  const requestedRows = portMatch ? Number(portMatch[1]) : 0;
-  const requestedCols = portMatch ? Number(portMatch[2]) : 0;
+  const portMatch = portSize(text);
   // vxdbase_winstyle= VXUI or only
   const winstyleMatch = text.match(/^\s*vxdbase_winstyle\s*=\s*(\S+)/im);
   const winstyle = winstyleMatch ? winstyleMatch[1].trim() : undefined;
@@ -1659,6 +1686,10 @@ function parseFrm(src: string): FrmModel {
   const revisionMatch = text.match(/^\s*revision\s*=\s*(\d+)/im);
   const revision = revisionMatch ? Number(revisionMatch[1]) : undefined;
   const look = windowLook(winstyle, revision);
+  const fonts = windowFonts(text, look);
+  const chrome = windowChrome(text, look, hasPages(text, look));
+  const requestedRows = portMatch && chrome.sized ? portMatch.rows : 0;
+  const requestedCols = portMatch && chrome.sized ? portMatch.cols : 0;
 
   const texts: FrmText[] = [];
   const fields: FrmField[] = [];
@@ -1806,7 +1837,7 @@ function parseFrm(src: string): FrmModel {
       .filter(n => Number.isFinite(n))
       .reduce((a, b) => (a | b), 0);
     const raw = ((im[7] ?? im[8] ?? '') as string).trim();
-    const file = raw;
+    const file = im[8] != null && /^[$\w]+$/.test(raw) ? strings[raw] ?? raw : raw;
     images.push({ index: idx, row, col, rows, cols, mode, modeExpr, file });
   }
 
@@ -1926,7 +1957,7 @@ function parseFrm(src: string): FrmModel {
 
   // List view: any page_listview. Non-exo fields are then table columns, and the texts sharing their
   // indexes are column headings; neither is placed on the grid.
-  const listviews = parseListviews(text);
+  const listviews = look === 'only' ? [] : parseListviews(text);
   const listMode = listviews.length > 0;
   const columnIndexes = new Set(listMode ? fields.filter(f => !f.exo && f.index != null).map(f => f.index!) : []);
 
@@ -1939,29 +1970,37 @@ function parseFrm(src: string): FrmModel {
     gridTexts.reduce((a, t) => Math.max(a, t.row), 0),
     gridFields.reduce((a, f) => Math.max(a, f.row + f.shape.rows - 1), 0),
     pushbuttons.filter(p => !p.isBottomBar).reduce((a, p) => Math.max(a, p.row), 0),
-    boxes.reduce((a, b) => Math.max(a, b.row + Math.max(1, b.rows) - 1), 0),
+    boxes.reduce((a, b) => Math.max(a, b.row + Math.max(1, b.rows)), 0), // the bottom line is halfway the row after it
     images.reduce((a, i) => Math.max(a, i.row + Math.max(1, i.rows) - 1), 0),
     previews.reduce((a, p) => Math.max(a, p.row + Math.max(1, p.rows) - 1), 0)
   );
-  const contentMaxCol = Math.max(
-    listviews.reduce((a, l) => Math.max(a, l.col + Math.max(1, l.cols) - 1), 0),
-    gridTexts.reduce((a, t) => Math.max(a, t.col + Math.max(0, (t.content?.length ?? 0) - 1)), 0),
-    gridFields.reduce((a, f) => Math.max(a, f.col + Math.max(1, f.len + f.shape.extraCols) - 1), 0),
-    pushbuttons.filter(p => !p.isBottomBar).reduce((a, p) => {
-      const labelLen = (p.label?.length ?? 0);
-      const extra = p.kind === 'select' ? 4 : 3; // button padding vs radio/checkbox control + gap
-      const span = Math.max(1, (p.kind === 'select' ? labelLen + extra : labelLen + extra));
-      return Math.max(a, p.col + span - 1);
-    }, 0),
-    boxes.reduce((a, b) => Math.max(a, b.col + Math.max(1, b.cols) - 1), 0),
-    images.reduce((a, i) => Math.max(a, i.col + Math.max(1, i.cols) - 1), 0),
-    previews.reduce((a, p) => Math.max(a, p.col + Math.max(1, p.cols) - 1), 0)
-  );
+  // Widths in columns; labels are estimated, as only the page can measure them
+  const control = look === 'only' ? { button: 12, check: 18 } : { button: 14, check: 17 };
+  const widths: PlacedWidth[] = [
+    ...listviews.map(l => ({ col: l.col, cols: Math.max(1, l.cols), kind: 'other' as const })),
+    ...gridTexts.map(t => ({ col: t.col, cols: labelWidth(t.content, fonts.text) / 7, kind: 'text' as const })),
+    ...gridFields.map(f => ({ col: f.col, cols: Math.max(1, f.len + f.shape.extraCols), kind: f.shape.dropdown ? 'dropdown' as const : 'field' as const })),
+    ...pushbuttons.filter(p => !p.isBottomBar).map(p => {
+      const kind = p.kind === 'select' ? 'button' as const : 'check' as const;
+      return { col: p.col, cols: (labelWidth(p.label, fonts.field) + control[kind]) / 7, kind };
+    }),
+    ...[...boxes, ...images, ...previews].map(b => ({ col: b.col, cols: Math.max(1, b.cols), kind: 'other' as const }))
+  ];
+  const contentMaxCol = widths.reduce((max, w) => Math.max(max, w.col + w.cols - 1), 0);
   const maxRow = contentMaxRow > 0 ? contentMaxRow : 1;
-  const maxCol = contentMaxCol > 0 ? contentMaxCol : 1;
+  const maxCol = automaticCols(look, widths);
 
   const rows = requestedRows && requestedRows > 0 ? requestedRows : maxRow;
   const cols = requestedCols && requestedCols > 0 ? requestedCols : maxCol;
+
+  // VXUI: a page that only has opt_ lists is a tab too, named after its place among the tabs
+  if (look !== 'only') {
+    const named = new Set(tabs.map(t => t.id));
+    const listed = [tabTexts, tabFields, tabPushButtons, tabImages, tabPreviews].flatMap(lists => Object.keys(lists).map(Number));
+    const unnamed = [...new Set(listed)].filter(id => !named.has(id));
+    const order = [...named, ...unnamed].sort((a, b) => a - b);
+    for (const id of unnamed) tabs.push({ id, label: `Page ${order.indexOf(id) + 1}` });
+  }
 
   // Normalize: sort tabs by id and de-dup lists
   const uniqueNums = (arr: number[]) => Array.from(new Set(arr.filter(n => Number.isFinite(n))));
@@ -1974,26 +2013,23 @@ function parseFrm(src: string): FrmModel {
     Object.keys(tabPreviews).forEach(k => { tabPreviews[Number(k)] = uniqueNums(tabPreviews[Number(k)]); });
   }
 
-  return { title, rows, cols, portRows: requestedRows, portCols: requestedCols, winstyle, revision, look, chrome: windowChrome(text, look), texts, fields, pushbuttons, boxes, images, backgrounds, previews,
+  return { title, rows, cols, portRows: requestedRows, portCols: requestedCols, winstyle, revision, look, fonts, chrome, strings, contentCols: contentMaxCol, optionButtons: parseOptionButtons(text, look), texts, fields, pushbuttons, boxes, images, backgrounds, previews,
     listviews, filterRow: parseFilterRow(text), noColumnHeaders: hasNoColumnHeaders(text), triggers, tabOrder, tabs: sortedTabs, tabBackgrounds: sortedTabs ? tabBackgrounds : undefined, tabTexts: sortedTabs ? tabTexts : undefined, tabFields: sortedTabs ? tabFields : undefined, tabPushButtons: sortedTabs ? tabPushButtons : undefined, tabImages: sortedTabs ? tabImages : undefined, tabPreviews: sortedTabs ? tabPreviews : undefined };
 }
 
-// Translation support: load system/programs64/userprompt1.xml and resolve VXID keys
-let vxidCache: Record<string, string> | null = null;
-function loadTranslations(): Record<string, string> {
-  if (vxidCache) return vxidCache;
-  try {
-    const wf = getRepoRootFolder();
-    if (!wf) { vxidCache = {}; return vxidCache; }
-    const filePath = path.join(wf.uri.fsPath, 'system', 'programs64', 'userprompt1.xml');
-    if (!fs.existsSync(filePath)) { vxidCache = {}; return vxidCache; }
-    const xml = fs.readFileSync(filePath, 'utf8');
-    vxidCache = parseUserpromptXml(xml);
-    return vxidCache;
-  } catch {
-    vxidCache = {};
-    return vxidCache;
+// Vertex's text catalogues in system/programs64, by file name: the values of their VXID keys
+const catalogues = new Map<string, Record<string, string>>();
+function loadCatalogue(name: string): Record<string, string> {
+  let found = catalogues.get(name);
+  if (!found) {
+    found = {};
+    try {
+      const wf = getRepoRootFolder();
+      if (wf) found = parseUserpromptXml(fs.readFileSync(path.join(wf.uri.fsPath, 'system', 'programs64', name), 'utf8'));
+    } catch { /* no such catalogue: the keys are shown */ }
+    catalogues.set(name, found);
   }
+  return found;
 }
 
 // Determine the repo root (parent folder of this extension workspace folder),
@@ -2509,23 +2545,16 @@ function parseUserpromptXml(xml: string): Record<string, string> {
   return map;
 }
 
-function translateVXID(key: string): string {
-  const dict = loadTranslations();
-  return dict[key] ?? key;
-}
-
-function normalizeBraceText(expr: string): string {
-  // Split on '+'; quoted segments are literals, unquoted are VXID keys to translate
-  return expr
-    .split('+')
-    .map(part => {
-      const t = part.trim();
-      const qm = t.match(/^"(.*)"$/);
-      if (qm) return qm[1]; // literal
-      // treat as translation key (e.g., {SOME_KEY})
-      return translateVXID(t);
-    })
-    .join('');
+/** What a {brace} text shows: the form's own strings, then Vertex's catalogues (TIP~ keys have their own). */
+function formBraceText(expr: string, strings: Record<string, string>): string {
+  return braceText(expr, key => {
+    if (Object.prototype.hasOwnProperty.call(strings, key)) return strings[key];
+    const tip = key.match(/^TIP~(.+)$/i);
+    const catalogue = tip ? loadCatalogue('tip.gen1.xml') : loadCatalogue('userprompt1.xml');
+    const names = tip ? [tip[1], tip[1].replace(/_(\d+)$/, ' $1')] : [key];
+    const name = names.find(n => Object.prototype.hasOwnProperty.call(catalogue, n));
+    return name === undefined ? undefined : catalogue[name];
+  });
 }
 
 // Boxed text is drawn this many columns right of the box's corner. Preview only: the file keeps the
@@ -2625,8 +2654,8 @@ function renderListviews(model: FrmModel): string[] {
     if (on === 'all') order.all = columnOrder(model.fields);
     else for (const id of on) order[id] = columnOrder(model.fields, model.tabFields, id);
     const positions = [...new Set(Object.values(order).flat())];
-    const cells = (head: string) =>
-      `<div class="lv-head${showHeader ? '' : ' lv-head-hidden'}">${head}</div>${showFilter ? '<div class="lv-filter"></div>' : ''}`;
+    const cells = (head: string, required = false) =>
+      `<div class="lv-head${showHeader ? '' : ' lv-head-hidden'}">${head}</div>${showHeader && showFilter ? '<div class="lv-filter"></div>' : ''}<div class="lv-current${required ? ' lv-required' : ''}"></div>`;
     const columns = positions.map(pos => {
       const f = model.fields[pos];
       const heading = headingOf(f);
@@ -2636,7 +2665,7 @@ function renderListviews(model: FrmModel): string[] {
       // Width 0 is automatic: the heading's width, as there is no data to measure
       const width = f.len > 0 ? ` style="width: calc(${f.len} * (var(--col-w) + var(--col-gap)));"` : '';
       const tip = `${f.index != null ? `field(${f.index}) ` : ''}${f.name}${heading ? `, heading text(${heading.index})` : ', no heading text'}`;
-      return `<div class="lv-col${f.len > 0 ? '' : ' lv-auto'}" data-col-pos="${pos}"${f.index != null ? ` data-col-field="${f.index}"` : ''} title="${escapeAttr(tip)}"${width}>${cells(label)}</div>`;
+      return `<div class="lv-col${f.len > 0 ? '' : ' lv-auto'}" data-col-pos="${pos}"${f.index != null ? ` data-col-field="${f.index}"` : ''} title="${escapeAttr(tip)}"${width}>${cells(label, (f.type & 8) !== 0)}</div>`;
     }).join('');
     const spanR = Math.max(1, lv.rows);
     const spanC = Math.max(1, lv.cols);
@@ -2644,7 +2673,7 @@ function renderListviews(model: FrmModel): string[] {
     return `<div class="listview draggable" data-listview-idx="${page}" draggable="true" data-type="listview" data-row="${lv.row}" data-col="${lv.col}" data-listview-rows="${lv.rows}" data-listview-cols="${lv.cols}" data-listview-mode="${escapeAttr(lv.modeExpr)}" data-listview-tabs="${tabs}" data-listview-order="${escapeAttr(JSON.stringify(order))}" title="page_listview(${page})" style="grid-row:${lv.row} / span ${spanR}; grid-column:${lv.col} / span ${spanC};">
       <div class="insertion-point" title="Insertion Point"></div>
       <div class="delete-button" title="Delete">×</div>
-      <div class="lv-table">
+      <div class="lv-table${!showHeader ? ' no-head' : showFilter ? '' : ' no-filter'}">
         <div class="lv-status">${cells('')}</div>
         <div class="lv-cols">${columns}</div>
       </div>
@@ -2749,6 +2778,8 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
   const regularButtons = (model.pushbuttons || []).filter(pb => !pb.isBottomBar);
   const bottomBarButtons = (model.pushbuttons || []).filter(pb => pb.isBottomBar);
   
+  // VXUI leaves out a button without a label; here it stays, faint, so it can be selected
+  const unlabeled = (pb: FrmPushButton) => !pb.label && model.look !== 'only' ? ' not-drawn' : '';
   const push = regularButtons.map(pb => {
     const dataIdx = pb.index != null ? ` data-push-idx="${pb.index}" data-pb-idx="${pb.index}"` : ' data-unindexed="1"';
     const dataKind = ` data-pb-kind="${pb.kind}"`;
@@ -2772,7 +2803,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       return `<div class="push checkbox draggable"${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n        <div class="insertion-point" title="Insertion Point"></div>\n        <div class="delete-button" title="Delete">×</div>\n        <input type="checkbox"${nm}${valueAttr} />\n        <span class="label">${escapeHtml(pb.label)}</span>\n      </div>`;
     }
     // select button
-    return `<div class="push select draggable"${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n      <div class="insertion-point" title="Insertion Point"></div>\n      <div class="delete-button" title="Delete">×</div>\n      <button class="btn">${escapeHtml(pb.label)}</button>\n    </div>`;
+    return `<div class="push select draggable${unlabeled(pb)}"${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n      <div class="insertion-point" title="Insertion Point"></div>\n      <div class="delete-button" title="Delete">×</div>\n      <button class="btn">${escapeHtml(pb.label)}</button>\n    </div>`;
   });
   
   // Render bottom bar buttons
@@ -2784,7 +2815,9 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const dataProgram = pb.program ? ` data-pb-program="${escapeAttr(pb.program)}"` : '';
     const dataAction = pb.action ? ` data-pb-action="${pb.action}"` : '';
     const attrs = `${dataIdx}${dataKind}${dataName}${dataValue}${dataProgram}${dataAction}`;
-    const dataBottomBarRow = pb.bottomBarRow != null ? ` data-bottombar-row="${pb.bottomBarRow}" style="left:calc(${pb.bottomBarRow} * var(--col-w));"` : '';
+    // 100 column width: a width of 0 fits the label
+    const width = pb.kind === 'select' && pb.col > 0 ? ` width:calc(${pb.col} * var(--col-w) - 2 * var(--u));` : '';
+    const dataBottomBarRow = pb.bottomBarRow != null ? ` data-bottombar-row="${pb.bottomBarRow}" style="left:calc(${pb.bottomBarRow} * var(--col-w));${width}"` : '';
     
     if (pb.kind === 'radio') {
       const nm = pb.name ? ` name="${escapeAttr(pb.name)}"` : '';
@@ -2802,17 +2835,23 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       </div>`;
     }
     // select button
-    return `<div class="bottom-bar-button select"${attrs}${dataBottomBarRow} data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}">
+    return `<div class="bottom-bar-button select${pb.col > 0 ? ' sized' : ''}${model.look === 'only' ? ' not-drawn' : ''}"${attrs}${dataBottomBarRow} data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}">
       <button class="btn">${escapeHtml(pb.label)}</button>
     </div>`;
   }).join('\n') : '';
 
-  const { chrome, look } = model;
+  const { chrome, look, fonts } = model;
+  const quotedText = (label: string) => label.startsWith('{') ? formBraceText(label.slice(1, -1).trim(), model.strings) : label.replace(/^"|"$/g, '');
   const defaultLabels = { ok: 'OK', cancel: 'Cancel', save: 'Save', help: 'Help' };
   const windowButtons = (cls: string) => `<div class="${cls}">${chrome.buttons.map(b => {
-    const label = b.label === undefined ? defaultLabels[b.name] : b.label.startsWith('{') ? normalizeBraceText(b.label.slice(1, -1).trim()) : b.label.replace(/^"|"$/g, '');
+    const label = b.label === undefined ? defaultLabels[b.name] : quotedText(b.label);
     return `<span class="window-btn ${b.name}" title="The window's own button: ${b.name}_button=, ${b.name}_label=">${escapeHtml(label)}</span>`;
   }).join('')}</div>`;
+  // Buttons above the form: the option buttons, or else OK and Cancel where Vertex repeats them
+  const optionButtons = model.optionButtons.length
+    ? `<div class="${look === 'only' ? 'tab-toolbar' : 'option-bar'}" style="--rows:${model.optionButtons.length};">${model.optionButtons.map(row => `<div class="option-row">${row.map(b =>
+      `<span class="window-btn option" title="option_button= ${escapeAttr(b.action)}"${b.cols ? ` style="width:calc(${b.cols} * var(--col-w) - 2 * var(--u));"` : ''}><span>${escapeHtml(quotedText(b.label))}</span></span>`).join('')}</div>`).join('')}</div>`
+    : chrome.topButtons ? windowButtons('tab-toolbar') : '';
   const statusBar = '<div class="status-bar"><span>1/1</span><span></span></div>';
   // Room for the form's own buttons, so the window's buttons stay beside them
   const barCols = bottomBarButtons.reduce((a, pb) => Math.max(a, (pb.bottomBarRow ?? 0) + (pb.label?.length ?? 0) + 3), 0);
@@ -2858,12 +2897,14 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
   }).join('');
 
   const images = (model.images || []).map(img => {
+    // 0 rows or columns: the picture's own size in that direction
     const spanR = Math.max(1, img.rows);
     const spanC = Math.max(1, img.cols);
+    const fit = `${img.rows > 0 ? '' : ' auto-rows'}${img.cols > 0 ? '' : ' auto-cols'}`;
     const dataIdx = img.index != null ? ` data-image-idx="${img.index}"` : '';
     const srcAttr = img.resolvedSrc ? ` src="${img.resolvedSrc}"` : '';
     const alt = escapeHtml(img.file || 'image');
-    return `<div class="image draggable"${dataIdx} draggable="true" data-type="image" data-row="${img.row}" data-col="${img.col}" data-image-rows="${img.rows}" data-image-cols="${img.cols}" data-image-mode="${escapeAttr(img.modeExpr ?? "0")}" data-image-file="${escapeAttr(img.file)}" style="grid-row:${img.row} / span ${spanR}; grid-column:${img.col} / span ${spanC};">
+    return `<div class="image draggable${fit}"${dataIdx} draggable="true" data-type="image" data-row="${img.row}" data-col="${img.col}" data-image-rows="${img.rows}" data-image-cols="${img.cols}" data-image-mode="${escapeAttr(img.modeExpr ?? "0")}" data-image-file="${escapeAttr(img.file)}" style="grid-row:${img.row} / span ${spanR}; grid-column:${img.col} / span ${spanC};">
       <div class="insertion-point" title="Insertion Point"></div>
       <div class="delete-button" title="Delete">×</div>
       <img${srcAttr} alt="${alt}" />
@@ -2876,14 +2917,10 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const spanC = Math.max(1, prev.cols);
     const dataIdx = prev.index != null ? ` data-preview-idx="${prev.index}"` : '';
     const modeExpr = (prev.modeExpr ?? '').trim() || String(prev.mode);
-    return `<div class="preview draggable"${dataIdx} draggable="true" data-type="preview" data-row="${prev.row}" data-col="${prev.col}" data-preview-rows="${prev.rows}" data-preview-cols="${prev.cols}" data-preview-mode="${escapeAttr(modeExpr)}" data-preview-path="${escapeAttr(prev.path)}" data-preview-field="${escapeAttr(prev.field)}" data-preview-porttype="${escapeAttr(prev.portType)}" data-preview-portstyle="${escapeAttr(prev.portStyle || '')}" style="grid-row:${prev.row} / span ${spanR}; grid-column:${prev.col} / span ${spanC};">
+    return `<div class="preview draggable port-${/^PORT_(BMP|2D)$/i.exec(prev.portType)?.[1].toLowerCase() ?? '3d'}" title="${escapeAttr([`${prev.portType || 'PORT_3D'} preview`, prev.path, prev.field].filter(Boolean).join('\n'))}"${dataIdx} draggable="true" data-type="preview" data-row="${prev.row}" data-col="${prev.col}" data-preview-rows="${prev.rows}" data-preview-cols="${prev.cols}" data-preview-mode="${escapeAttr(modeExpr)}" data-preview-path="${escapeAttr(prev.path)}" data-preview-field="${escapeAttr(prev.field)}" data-preview-porttype="${escapeAttr(prev.portType)}" data-preview-portstyle="${escapeAttr(prev.portStyle || '')}" style="grid-row:${prev.row} / span ${spanR}; grid-column:${prev.col} / span ${spanC};">
       <div class="insertion-point" title="Insertion Point"></div>
       <div class="delete-button" title="Delete">×</div>
-      <div class="preview-content">
-        <div class="preview-icon">🖼</div>
-        <div class="preview-label">${escapeHtml(prev.portType)}</div>
-        <div class="preview-path">${escapeHtml(prev.path)}</div>
-      </div>
+      <div class="preview-content"></div>
       ${prev.index != null ? elementResizeHandles(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) : ''}
     </div>`;
   });
@@ -2950,14 +2987,14 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       <div class="content${model.backgrounds.length ? ' has-backgrounds' : ''}">
         <div class="bg-layer">${backgroundsHtml}</div>
         <div class="main-container">
-          <div class="form-area${model.tabs?.length ? ' with-tabs' : ''}">
+          <div class="form-area font-${fonts.text} button-font-${fonts.field}${model.tabs?.length ? ' with-tabs' : ''}${model.optionButtons.length ? ' with-options' : ''}${model.listviews.length ? ' with-table' : ''}${chrome.bottomButtons ? '' : ' no-bottom-bar'}">
             ${chrome.menu ? '<div class="form-menu"><span>File</span><span>Edit</span><span>Links</span><span>Show</span></div>' : ''}
             ${model.tabs && model.tabs.length ? `
             <div class="tabs" id="tabs">
               ${model.tabs.map((t,i) => `<div class="tab${i===0?' active':''}${isEmptyTab(t.id) ? ' tab-empty' : ''}" data-tab-id="${t.id}" title="${escapeHtml(t.label)}${isEmptyTab(t.id) ? '&#10;Nothing is on this tab only: Vertex does not show it' : ''}">${escapeHtml(t.label.replace(/_/g, ' '))}</div>`).join('')}
             </div>` : ''}
             <div class="form-panel">
-            ${look === 'only' && model.tabs?.length ? windowButtons('tab-toolbar') : ''}
+            ${optionButtons}
             <div class="grid-frame" id="gridFrame">
             <div class="grid gridlines" style="grid-template-columns: repeat(${model.cols}, var(--col-w)); grid-template-rows: repeat(${model.rows}, var(--row-h)); width: calc(${model.cols} * var(--col-w) + ${(model.cols - 1)} * var(--col-gap)); height: calc(${model.rows} * var(--row-h) + ${(model.rows - 1)} * var(--row-gap));">
               <div id="gridCellHighlight" class="grid-cell-highlight hidden"></div>
@@ -2974,7 +3011,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
             </div>
             <div class="bottom-bar">
               <div class="form-buttons" style="min-width:calc(${barCols} * var(--col-w));">${bottomBarHtml}</div>
-              ${windowButtons('window-buttons')}
+              ${chrome.bottomButtons ? windowButtons('window-buttons') : ''}
             </div>
             ${chrome.statusBar === 'DIALOG' ? statusBar : ''}
           </div>

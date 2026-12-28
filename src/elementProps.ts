@@ -264,8 +264,11 @@ function flagValue(text: string): number | undefined {
   return /^\d+(\+\d+)*$/.test(text) ? text.split('+').reduce((all, n) => all | Number(n), 0) : undefined;
 }
 
-function tabIdsOf(statements: Statement[]): number[] {
-  return statements.filter(s => s.keyword === 'page_header' && s.index !== undefined).map(s => s.index!).sort((a, b) => a - b);
+/** The form's tabs. In VXUI a page with only opt_* lists is one too. */
+function tabIdsOf(lines: string[], statements: Statement[]): number[] {
+  const vxui = lines.some(l => /^\s*vxdbase_winstyle\s*=\s*VXUI\b/i.test(l));
+  const isPage = (s: Statement) => s.keyword === 'page_header' || (vxui && /^opt_(?:text|field|pushbutton|button|image|preview)$/.test(s.keyword));
+  return [...new Set(statements.filter(s => s.index !== undefined && isPage(s)).map(s => s.index!))].sort((a, b) => a - b);
 }
 
 /** An element named in no tab's list is on every tab. For these, "all tabs" is written as no list at all. */
@@ -306,7 +309,7 @@ function groupsOf(lines: string[], statements: Statement[]): Array<{ s: Statemen
 /** Every indexed element's properties, by `type:index`. */
 export function readElementProps(lines: string[]): Record<string, ElementProps> {
   const statements = parseStatements(lines);
-  const tabIds = tabIdsOf(statements);
+  const tabIds = tabIdsOf(lines, statements);
   const listed = tabsByElement(lines, statements);
   const groups = groupsOf(lines, statements);
   const backgrounds = new Map(findBackgrounds(lines).map(b => [b.index, b]));
@@ -584,7 +587,7 @@ function setBackground(source: string[], index: number, key: string, value: stri
 
 /** Show an element on the given tabs. Lists that already say so are left as they are. */
 function setTabs(source: string[], statements: Statement[], ref: ElementRef, value: string): string[] | undefined {
-  const tabIds = tabIdsOf(statements);
+  const tabIds = tabIdsOf(source, statements);
   if (!tabIds.length || ref.type === 'listview') return undefined;
   const asked = value === 'all' ? tabIds : value.split(' ').map(Number);
   if (!asked.length || asked.some(id => !tabIds.includes(id))) return undefined;

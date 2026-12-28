@@ -24,10 +24,16 @@ Download the `.vsix` from the [latest release](https://github.com/nexling/Vertex
 - Command: "Open FRM Preview" (appears in editor title bar for FRM files)
 - Command: "FRM: Sort sections" (command palette / editor right-click) reorders the file into section order: `charset`, header block, `text`, `field`, `group`, `button`, `image`, `preview`, `opt_*`, `tab_order`, `trigger`. Lines added from the preview are always inserted in their section.
 - Indexes required: the preview only works with `text(n)=`, `button(n)=` and `pushbutton(n)=` lines. If a form has any of these without an index, opening the preview shows a prompt instead of the form: **Auto-add indexes** numbers them (next free index in file order; `button`/`pushbutton` share one sequence; existing indexes are never changed; one Ctrl+Z undoes it), **Cancel** closes the preview. An unindexed line typed while the preview is open is shown locked, with a banner offering the same auto-add.
-- The form is drawn as Vertex BD shows it for its window style (without `vxdbase_winstyle` it is drawn as `VXUI`):
-  - `vxdbase_winstyle= only`: Courier New, a File/Edit/Links/Show menu (none with `has_pulldowns= 0`), OK and Cancel. Boxes (`#[rows,cols]*`) are printed as text, and required, multi-line and frameless fields look like any other, because Vertex does the same.
+- The form is drawn as Vertex BD shows it for its window style (without `vxdbase_winstyle` it is drawn as `only`, but with OK and Cancel under the menu and without its `port_size`):
+  - `vxdbase_winstyle= only`: the fonts of `text_font` and `field_font` (Courier New without them), a File/Edit/Links/Show menu (none with `has_pulldowns= 0`), OK and Cancel. Boxes (`#[rows,cols]*`) are printed as text, and required, multi-line and frameless fields look like any other, because Vertex does the same.
   - `vxdbase_winstyle= VXUI`: a framed form with status bar and the OK, Cancel, Save and Help buttons it switches on. An unlocked field is a dropdown when it has values or anything else after its ignore value (`7 0`, even a comment); required fields are pink. Multi-line and frameless are ignored.
   - `VXUI` with `revision= 2`: as `VXUI`, with plain edit fields and with multi-line and frameless fields.
+  - List views (`page_listview`) are drawn with headings, filter buttons and the current row, without data. `only` forms have none: their fields are drawn as ordinary ones.
+  - Option buttons (`option_button=`) are above the form. Pictures keep their proportions, are never enlarged, and lie behind everything else. Previews show what Vertex shows before a program has drawn in them.
+  - In `VXUI`, pages with `opt_*` lists but no `page_header` are tabs named `Page <n>`.
+  - A button Vertex doesn't draw (without a label in `VXUI`, on row 100 in `only`) is faint, so it can still be selected.
+  - Relative positions (`d1 d0`) are supported for texts, fields, buttons and images. Edits keep them relative and adjust the distances, so only what you moved moves.
+  - Brace texts show the form's `set KEY "text"` lines, Vertex's catalogues (`TIP~` keys too), a default (`{KEY "text"}`) and sums (`{KEY+": "}`).
   - Buttons on row 100 sit at their column in the bottom bar and can cover each other, as in Vertex; hover one to bring it to the front.
   - An element in no `opt_*` list is on every tab. A tab with nothing assigned is greyed out: Vertex doesn't show it.
 - Drag the form's right edge, bottom edge or bottom-right corner to set `port_size= rows cols` (snaps to whole cells). Right-click a handle to set width, height or both back to auto (0).
