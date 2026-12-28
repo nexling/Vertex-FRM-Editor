@@ -90,8 +90,8 @@ group(1)= 0 1 1 2
 opt_field(1)= 9
 opt_text(1)= 9`;
   assert.deepEqual(problems(form).filter(p => /assigned/.test(p)), [
-    '4 info Text(2) is declared but not assigned to any tab using opt_text',
-    '6 info Field(2) is declared but not assigned to any tab using opt_field',
+    '4 info Text(2) is declared but not assigned to any tab using opt_text, so it is on every tab',
+    '6 info Field(2) is declared but not assigned to any tab using opt_field, so it is on every tab',
   ]);
 });
 

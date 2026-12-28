@@ -1,8 +1,9 @@
 // Checks an FRM file for problems. No VS Code dependency.
 import { backgroundProblems } from './backgrounds';
 import { EXO_FIELD, flagValue } from './listview';
+import { FileLookup, vertexProblems } from './vertexChecks';
 import {
-  buttonSpellings, firstLineValue, groupFixedValues, ItemKind, itemPosition, itemsOf, listTokens, optListKind,
+  buttonSpellings, exclusiveBranches, firstLineValue, groupFixedValues, ifBranches, ItemKind, itemPosition, itemsOf, listTokens, optListKind,
   parseStatements, referenceTokens, Statement,
 } from './frmStatements';
 
@@ -31,14 +32,22 @@ function describe(s: Statement): string {
   return `${s.keyword[0].toUpperCase()}${s.keyword.slice(1)}(${s.index})`;
 }
 
-/** imageExists: whether an image file can be found; undefined when that isn't known. */
-export function findProblems(lines: string[], imageExists?: (file: string) => boolean | undefined): Problem[] {
+/** What Vertex does with several items of one index. Seen in Vertex BD; the others weren't tested. */
+function duplicateEffect(kind: ItemKind, revision2: boolean): { severity: 'error' | 'warning'; effect: string } {
+  if (kind === 'button') return { severity: 'error', effect: '. Vertex only draws the first one' };
+  if (kind === 'text' && !revision2) return { severity: 'warning', effect: '. Vertex draws them all, but with revision 2 only the last one' };
+  if (kind === 'text' || kind === 'field' || kind === 'image') return { severity: 'error', effect: '. Vertex only draws the last one' };
+  return { severity: 'error', effect: '' };
+}
+
+export function findProblems(lines: string[], files: FileLookup = {}): Problem[] {
   const problems: Problem[] = [];
   const report = (s: Statement, severity: Problem['severity'], message: string, code?: string) =>
     problems.push({ startLine: s.startLine, endLine: s.endLine, severity, message, code });
 
   const statements = parseStatements(lines);
   const groupFixed = groupFixedValues(lines, statements);
+  const branches = ifBranches(lines);
   const references = (s: Statement, kind: ItemKind) => referenceTokens(lines, s, kind, groupFixed).map(t => Number(t.text));
   // List view: the indexes of the non-exo fields, which are table columns
   const listForm = statements.some(s => s.keyword === 'page_listview' && s.valueStart >= 0);
@@ -52,7 +61,7 @@ export function findProblems(lines: string[], imageExists?: (file: string) => bo
   }
 
   for (const s of itemsOf(statements, 'bgimage')) {
-    for (const p of backgroundProblems(lines, s, imageExists)) report(s, p.severity, p.message);
+    for (const p of backgroundProblems(lines, s, files.imageExists)) report(s, p.severity, p.message);
   }
 
   for (const kind of KINDS) {
@@ -68,21 +77,31 @@ export function findProblems(lines: string[], imageExists?: (file: string) => bo
       const name = `${s.keyword}(${s.index})`;
       byName.set(name, [...(byName.get(name) ?? []), s]);
     }
-    for (const same of byName.values()) {
-      if (same.length < 2) continue;
-      for (const s of same) {
-        report(s, 'error', `${describe(s)} is declared more than once (lines ${same.map(x => x.startLine + 1).join(', ')})`);
+    for (const named of byName.values()) {
+      for (const s of named) {
+        // The same item in the if and the else part is one item
+        const same = named.filter(x => x === s || !exclusiveBranches(branches[x.startLine], branches[s.startLine]));
+        if (same.length < 2) continue;
+        const { severity, effect } = duplicateEffect(kind, groupFixed === 3);
+        report(s, severity, `${describe(s)} is declared more than once (lines ${same.map(x => x.startLine + 1).join(', ')})${effect}`);
       }
     }
 
     // Lists and triggers that refer to items that don't exist
     for (const s of statements) {
       const missing = canBeMissing ? [...new Set(references(s, kind))].filter(n => n > 0 && !declared.has(n)) : [];
-      if (!missing.length) continue;
+      // Which texts a list names is a question of their order; see textListProblems
+      if (!missing.length || (s.keyword === 'opt_text' && groupFixed !== 3)) continue;
       if (s.keyword === 'group') {
         report(s, 'error', `Field(s) ${missing.join(', ')} referenced in group but not declared`);
+      } else if (optListKind(s.keyword)) {
+        // Vertex lets a number pass that is below the highest index (fields, texts) or the lowest one (the others)
+        const limit = (kind === 'field' || kind === 'text' ? Math.max : Math.min)(...[...declared].map(Number));
+        const tested = kind !== 'bgimage' && kind !== 'preview';
+        const rejected = tested && (!declared.size || missing.some(n => n > limit));
+        report(s, rejected || !tested ? 'error' : 'warning', `${s.keyword} refers to ${kind}(s) that are not declared: ${missing.join(', ')}${rejected ? '. Vertex rejects this line.' : ''}`);
       } else {
-        report(s, 'warning', `${s.keyword} refers to ${kind}(s) that are not declared: ${missing.join(', ')}`);
+        report(s, 'warning', `${s.keyword} refers to ${kind}(s) that are not declared: ${missing.join(', ')}. Vertex rejects this line.`);
       }
     }
 
@@ -99,7 +118,7 @@ export function findProblems(lines: string[], imageExists?: (file: string) => bo
         // and its heading goes with it
         const everyPageColumn = (kind === 'field' || kind === 'text') && columnIndexes.has(s.index!);
         if (!hidden && !bottomBar && !everyPageColumn) {
-          report(s, 'info', `${describe(s)} is declared but not assigned to any tab using opt_${s.keyword}`);
+          report(s, 'info', `${describe(s)} is declared but not assigned to any tab using opt_${s.keyword}, so it is on every tab`);
         }
       }
     }
@@ -119,15 +138,42 @@ export function findProblems(lines: string[], imageExists?: (file: string) => bo
   }
 
   listviewProblems(lines, statements, report);
+  if (groupFixed !== 3) textListProblems(lines, statements, branches, report);
+  vertexProblems(lines, statements, files, report);
 
   if (buttonSpellings(statements).mixed) {
     for (const s of statements) {
       if (s.valueStart < 0 || (s.keyword !== 'pushbutton' && s.keyword !== 'opt_pushbutton')) continue;
-      report(s, 'warning', 'A form can not use both button and pushbutton. Convert all pushbuttons to buttons.', MIXED_BUTTONS);
+      report(s, 'error', 'The form has both button and pushbutton: Vertex rejects the ones it reads last. Convert all pushbuttons to buttons.', MIXED_BUTTONS);
     }
   }
 
   return problems.sort((a, b) => a.startLine - b.startLine);
+}
+
+/**
+ * Without revision 2, opt_text counts the text lines above it instead of reading their indexes: 3 is the third text
+ * line, whatever its index. It goes unnoticed as long as a tab gets the same texts either way.
+ */
+function textListProblems(lines: string[], statements: Statement[], branches: string[][], report: (s: Statement, severity: Problem['severity'], message: string) => void): void {
+  const texts = itemsOf(statements, 'text');
+  // How many lines count is not known when some depend on an if
+  if (texts.some(s => s.index === undefined || branches[s.startLine].length)) return;
+  for (const s of statements) {
+    if (s.keyword !== 'opt_text' || s.valueStart < 0) continue;
+    const above = texts.filter(t => t.startLine < s.startLine);
+    const numbers = [...new Set(listTokens(lines, s).map(t => Number(t.text)))].filter(n => n > 0);
+    const beyond = numbers.filter(n => n > above.length);
+    // The same texts in another order make no difference
+    const other = numbers.filter(n => n <= above.length && !numbers.includes(above[n - 1].index!));
+    if (beyond.length) {
+      report(s, 'error', `Vertex rejects this line: ${beyond.join(', ')} is more than the ${above.length} text line(s) above it. Without revision 2, opt_text counts text lines and does not read their indexes.`);
+    } else if (other.length) {
+      const [n] = other;
+      const t = above[n - 1];
+      report(s, 'warning', `Without revision 2, opt_text counts text lines and does not read their indexes: ${n} is ${describe(t)} on line ${t.startLine + 1}${other.length > 1 ? `, and ${other.length - 1} more differ` : ''}. Number the texts 1, 2, 3 ... in file order.`);
+    }
+  }
 }
 
 /** Field type has +4096. */

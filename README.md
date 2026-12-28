@@ -13,9 +13,13 @@ Download the `.vsix` from the [latest release](https://github.com/nexling/Vertex
 - Syntax colours, including tagged comments (`TODO`, `PROBLEM`, `TEMP`, `DEBUG`, `OLD`, `NEW`, `QUEST`, `INFO`). The FRM-specific colours work under any theme.
 - Completion and hover help for keywords, at the start of a line, and `RADIO`/`CHECKBOX` on button lines.
 - Problems, updated as you type:
-  - Errors: malformed `port_size`, `text_font`, `field_font`, `vxdbase_winstyle` or `header`; duplicate indexes; a field in no group; a group with an undeclared field.
-  - Warnings: `opt_*`, `tab_order` or `trigger` referring to an item that doesn't exist; `button` and `pushbutton` in the same form.
-  - Information: an item on no tab (only once the form has an `opt_*` list of that kind; hidden items and bottom-bar buttons are skipped); fields but no group.
+  - The form itself: malformed `port_size`, `text_font`, `field_font`, `vxdbase_winstyle` or `header`; duplicate indexes, and which of them Vertex draws (the same index in the `if` and the `else` part is fine); a field in no group; `group`, `opt_*`, `tab_order` or `trigger` referring to an item that doesn't exist; `button` and `pushbutton` in the same form; an item on no tab (only once the form has an `opt_*` list of that kind; hidden items and bottom-bar buttons are skipped).
+  - Lines Vertex BD rejects: index 0 (`field(0)`, `image(0)`, `opt_text(0)`, ...), missing numbers or labels, a checkbox or radio button with no variable or a one-letter one.
+  - Items Vertex leaves out in the form's window style: fields of type 0, without a valid ignore value or (with `revision= 2`) followed by braces or a comment; in `VXUI`, items on row 0 or outside `port_size`; tabs with nothing on them; pictures that don't exist. Items put far away on purpose, such as at `1000 1000`, `99 999` or `0 0`, are not reported.
+  - Field types and values that don't do what they say: a flag that is in the type twice, right plus center, required plus locked, values on a locked field, no frame or several lines where the style ignores them, an empty dropdown, a `path:` list that doesn't exist.
+  - `opt_text` without `revision= 2`: Vertex counts text lines instead of reading their indexes, so a tab gets other texts than the list says when texts are not numbered in file order. "FRM: Renumber texts" puts that right.
+  - Statements the window style ignores, such as `page_listview` or `#[rows,cols]*` boxes without `VXUI`.
+  - `charset= latin1` in a file saved as UTF-8, which garbles å, ä and ö (needs VS Code 1.100 or later).
 - Commands "FRM: Renumber fields", "FRM: Renumber texts" and "FRM: Renumber buttons" number the items in file order and update `group`, `opt_*`, `tab_order` and `trigger` references. List order is kept. With a selection, only the selected lines are numbered, from their lowest index, skipping indexes in use. `connection_of_field` and other `*_of_field` lines are not changed; a warning lists them.
 - "FRM: Convert all pushbuttons to buttons" (also a quick fix and a preview banner) for forms that mix both. A pushbutton whose index a button also uses gets the next free one; tab lists follow.
 

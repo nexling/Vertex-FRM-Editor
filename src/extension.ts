@@ -66,10 +66,18 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand('vertexFrmPreview.zoomReset', () => sendPreviewZoom('reset')),
     vscode.commands.registerCommand('vertexFrmPreview.zoomFit', () => sendPreviewZoom('fit')),
   );
-  registerLanguageFeatures(context, file => {
-    const bases = imageBases();
-    // Without a Vertex folder around it, nothing is known about the form's images
-    return bases.some(b => fs.existsSync(b)) ? !!findImage(file, bases) : undefined;
+  // Without a Vertex folder around it, nothing is known about the form's images and values files
+  registerLanguageFeatures(context, {
+    imageExists: file => {
+      const bases = imageBases();
+      return bases.some(b => fs.existsSync(b)) ? !!findImage(file, bases) : undefined;
+    },
+    valuesExist: name => {
+      const dirs = getFormsDirs();
+      if (!dirs || !(fs.existsSync(dirs.custom) || fs.existsSync(dirs.system))) return undefined;
+      // The cache is only kept up to date while a preview is open
+      return (assetWatchers.length ? resolveFieldValues(name) : readFieldValues(name)).kind !== 'missing';
+    },
   });
   setupFormDetection(context);
 
@@ -1808,8 +1816,9 @@ function parseFrm(src: string): FrmModel {
       .split('+')
       .map(s => Number((s || '').trim()))
       .filter(n => Number.isFinite(n));
-    const type = typeFlags.reduce((a, b) => (a | b), 0);
-    const locked = typeFlags.includes(4);
+    // Vertex adds them up, so 1+2+3 is 6
+    const type = typeFlags.reduce((a, b) => a + b, 0);
+    const locked = (type & 4) !== 0;
     const rightAlign = typeFlags.includes(16384);
     const centerAlign = typeFlags.includes(32768);
     const row = Number(fm[4]);

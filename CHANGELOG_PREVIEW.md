@@ -4,6 +4,8 @@
 
 ### Added
 
+- Problems reports what Vertex BD rejects, leaves out or ignores, for the form's window style: index 0, incomplete lines, field types and ignore values that don't work, values on locked fields, checkboxes without a usable variable, items on row 0 or outside `port_size`, empty tabs, missing pictures and `path:` lists, statements that need `VXUI`, and `charset= latin1` in a UTF-8 file.
+- Problems warns when `opt_text` picks other texts than it says: without `revision= 2`, Vertex counts text lines there and doesn't read their indexes.
 - The preview draws a form the way Vertex BD shows it for its `vxdbase_winstyle`: `only`, `VXUI`, and `VXUI` with `revision= 2`. Fonts, cell size, window frame, menu, status bar, OK/Cancel/Save/Help, dropdowns, required and list-only fields follow the style, measured from Vertex screenshots.
 - What a style ignores is ignored in the preview too: `only` prints `#[rows,cols]*` as text instead of drawing a box, only `VXUI` revision 2 has multi-line fields, and frameless fields need `VXUI`. In `VXUI` without `revision= 2` an unlocked field is a dropdown only when something follows its ignore value (values, `7 0`, even a comment).
 
@@ -15,6 +17,7 @@
 
 ### Changed
 
+- Problems says what Vertex does with duplicate indexes, missing items and mixed `button`/`pushbutton`: which one it draws, or that it rejects the line. Mixed buttons are now an error.
 - Labels, buttons, fields, boxes, tables and windows are drawn within a pixel or two of where Vertex draws them in most forms with `text_font= 5` or `VXUI`.
 - As in Vertex, a locked field is never a dropdown, nor is a field whose `path:<name>` file doesn't exist. Checkboxes and radio buttons without a variable, or with a one-letter one, are faint because Vertex doesn't draw them.
 - A form without `vxdbase_winstyle` is drawn like `only`, no longer like `VXUI`: Vertex puts OK and Cancel under the menu and ignores `port_size` there.
@@ -29,6 +32,8 @@
 
 ### Fixed
 
+- The same index in the `if` and the `else` part of a form is no longer reported as a duplicate.
+- The preview draws fields with an ignore value such as `0x00ffffff`, checkboxes and radio buttons with variables such as `PRE~DIR`, `CONSTR.PE` or `@REF`, and field types with a flag in them twice, as Vertex does.
 - The dashed outline for elements outside `port_size` no longer appears for boxes that fit, for elements on another tab, or for elements put at 1000.
 - A field without an ignore value no longer makes the field on the next line disappear, and dropdown values on `\` continuation lines are read.
 

@@ -112,25 +112,25 @@ button(3)= 2 2 "y"
 opt_text(1)= 1 \\
   4
 opt_button(1)= 1`), [
-    '2 info Text(2) is declared but not assigned to any tab using opt_text',
-    '7 info Button(3) is declared but not assigned to any tab using opt_button',
+    '2 info Text(2) is declared but not assigned to any tab using opt_text, so it is on every tab',
+    '7 info Button(3) is declared but not assigned to any tab using opt_button, so it is on every tab',
   ]);
   assert.deepEqual(problems('field(1)= "A" 1 1000 5 5 7\nfield(2)= "B" 1 1 5 5 7\ngroup(1)= 1 1 1 2\nopt_field(1)= 2'), []);
 });
 
 test('duplicates and missing references', () => {
   assert.deepEqual(problems('text(1)= 1 1 "a"\ntext(1)= 1 2 "b"\nopt_text(1)= 1 7\ntrigger= 4 x.prg p\ntrigger= $ONEXIT1 x.prg p\ntrigger= 0 x.prg p\ntab_order= 2'), [
-    '1 error Text(1) is declared more than once (lines 1, 2)',
-    '2 error Text(1) is declared more than once (lines 1, 2)',
-    '3 warning opt_text refers to text(s) that are not declared: 7',
-    '4 warning trigger refers to field(s) that are not declared: 4',
-    '7 warning tab_order refers to field(s) that are not declared: 2',
+    '1 warning Text(1) is declared more than once (lines 1, 2). Vertex draws them all, but with revision 2 only the last one',
+    '2 warning Text(1) is declared more than once (lines 1, 2). Vertex draws them all, but with revision 2 only the last one',
+    '3 error Vertex rejects this line: 7 is more than the 2 text line(s) above it. Without revision 2, opt_text counts text lines and does not read their indexes.',
+    '4 warning trigger refers to field(s) that are not declared: 4. Vertex rejects this line.',
+    '7 warning tab_order refers to field(s) that are not declared: 2. Vertex rejects this line.',
   ]);
 });
 
 test('mixed buttons', () => {
   const p = findProblems(L('button(3)= 1 1 "a"\npushbutton(3)= 2 1 "b"'));
-  assert.deepEqual(p.map(x => [x.startLine, x.severity, x.code]), [[1, 'warning', 'mixed-buttons']]);
+  assert.deepEqual(p.map(x => [x.startLine, x.severity, x.code]), [[1, 'error', 'mixed-buttons']]);
   assert.equal(findProblems(L('button(1)= 1 1 "a"\nopt_pushbutton(1)= 1')).length, 1);
   assert.deepEqual(problems('pushbutton(3)= 2 1 "b"\nopt_pushbutton(1)= 3'), []);
 });

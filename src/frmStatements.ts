@@ -174,6 +174,29 @@ export function newButtonKeyword(lines: string[]): 'button' | 'pushbutton' {
   return s.pushbutton && !s.button ? 'pushbutton' : 'button';
 }
 
+/** The branches of if/else blocks each line is in: "<block>:<branch>", outermost first. */
+export function ifBranches(lines: string[]): string[][] {
+  const open: Array<{ block: number; branch: number }> = [];
+  let blocks = 0;
+  return lines.map(line => {
+    const inside = () => open.map(b => `${b.block}:${b.branch}`);
+    const top = open[open.length - 1];
+    if (/^\s*else\b/i.test(line)) {
+      if (top) top.branch++;
+    } else if (/^\s*endif\b/i.test(line)) {
+      open.pop();
+    } else if (/^\s*if\b.*\bthen\b/i.test(line)) {
+      open.push({ block: blocks++, branch: 0 });
+    }
+    return inside();
+  });
+}
+
+/** Whether two lines are in different branches of the same if, so that a form never has both. */
+export function exclusiveBranches(a: string[], b: string[]): boolean {
+  return a.some(x => b.some(y => x !== y && x.split(':')[0] === y.split(':')[0]));
+}
+
 export interface LineEdit {
   line: number;
   start: number;

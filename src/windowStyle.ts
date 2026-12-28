@@ -31,12 +31,12 @@ export interface FieldShape {
 export function fieldNotDrawn(look: WindowLook, type: number, tail: string): string | undefined {
   if (type === 0 && look !== 'only') return 'type 0 is not drawn';
   const [, quoted, plain] = tail.match(/^\s*(?:"([^"]*)"|(\S*))/) ?? [];
-  // A number or a sum; @NAME@ is filled in before Vertex reads the form
-  const isValue = (s: string) => /^[-+\d.(][-+*/\d.()]*$/.test(s) || /@\w+@/.test(s);
+  // A number (also 0x00ffffff) or a sum; @NAME@ is filled in before Vertex reads the form
+  const isValue = (s: string) => /^0x[\da-f]+$/i.test(s) || /^[-+\d.(][-+*/\d.()]*$/.test(s) || /@\w+@/.test(s);
   // Without revision 2, a list may start where the ignore value should be
   const ok = quoted === undefined ? isValue(plain ?? '') : quoted !== '' && (look !== 'vxuirev2' || isValue(quoted));
   if (!ok) return 'ignore value missing or not a number';
-  if (look === 'vxuirev2' && /^\s*(?:"[^"]*"|\S+)\s+[!{]/.test(tail)) return 'with revision 2, a comment or {braces} after the ignore value';
+  if (look === 'vxuirev2' && /^\s*(?:"[^"]*"|\S+)\s+(?:[!{]|path:)/i.test(tail)) return 'with revision 2, a comment, {braces} or a path: without quotes after the ignore value';
   return undefined;
 }
 
@@ -62,9 +62,9 @@ export function fieldShape(
   // Without its file a list is no list. In VXUI other values after it still make one
   const list = missing ? look !== 'only' && values.length > 1
     : values.length > 0
-      // VXUI without revision 2 makes a list of anything that follows the ignore value; 'only' just of a comment
+      // VXUI without revision 2 makes a list of anything that follows the ignore value; 'only' just of a comment, {braces} or a path: without quotes
       || (look === 'vxui' && /^\s*\S+\s+\S/.test(tail))
-      || (look === 'only' && /^\s*\S+\s+!\s/.test(tail));
+      || (look === 'only' && /^\s*\S+\s+(?:!\s|\{|path:)/i.test(tail));
   const dropdown = list && !has(LOCKED);
   return {
     dropdown,

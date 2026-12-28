@@ -9,6 +9,8 @@ export interface ButtonAssignment {
 }
 
 const NAME_VALUE = '(\\$?[A-Z0-9_]+)\\s*=\\s*(\\S*)';
+/** After RADIO and CHECKBOX, names such as PRE~DIR, CONSTR.PE and @REF work too. */
+const TOGGLE_NAME_VALUE = '([$@]?[A-Z0-9_][A-Z0-9_~.-]*)\\s*=\\s*(\\S*)';
 
 /** The value after `=`; DEFAULT or a comment there means the value is blank. */
 function valueOf(token: string): string {
@@ -19,7 +21,7 @@ function valueOf(token: string): string {
 export function parseButtonAssignment(tail: string): ButtonAssignment | undefined {
   for (const kind of ['radio', 'checkbox'] as const) {
     if (!new RegExp(`\\b${kind}\\b`, 'i').test(tail)) continue;
-    const m = tail.match(new RegExp(`\\b${kind}\\b\\s*${NAME_VALUE}`, 'i'));
+    const m = tail.match(new RegExp(`\\b${kind}\\b\\s*${TOGGLE_NAME_VALUE}`, 'i'));
     return m ? { kind, name: m[1], value: valueOf(m[2]) } : { kind };
   }
   const m = tail.match(new RegExp(NAME_VALUE, 'i'));

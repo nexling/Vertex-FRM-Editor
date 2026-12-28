@@ -1,6 +1,7 @@
 // Completion, hover, diagnostics and renumbering for FRM files in the text editor.
 import * as vscode from 'vscode';
 import { findProblems, MIXED_BUTTONS } from './diagnostics';
+import { encodingProblem, FileLookup } from './vertexChecks';
 import { buttonSpellings, parseStatements } from './frmStatements';
 import { completionsAt, keywordAt, keywordHelp } from './keywordContext';
 import { convertPushbuttons, LineRange, renumberItems } from './renumber';
@@ -11,8 +12,8 @@ const CONVERT_COMMAND = 'vertexFrmPreview.convertPushbuttons';
 const CONVERT_TITLE = 'Convert all pushbuttons to buttons';
 const DIAGNOSTICS_DELAY_MS = 250;
 
-export function registerLanguageFeatures(context: vscode.ExtensionContext, imageExists: (file: string) => boolean | undefined): void {
-  registerDiagnostics(context, imageExists);
+export function registerLanguageFeatures(context: vscode.ExtensionContext, files: FileLookup): void {
+  registerDiagnostics(context, files);
   context.subscriptions.push(
     vscode.languages.registerCompletionItemProvider(SELECTOR, {
       provideCompletionItems(doc, position) {
@@ -133,7 +134,7 @@ async function replaceLines(doc: vscode.TextDocument, before: string[], after: s
   return true;
 }
 
-function registerDiagnostics(context: vscode.ExtensionContext, imageExists: (file: string) => boolean | undefined): void {
+function registerDiagnostics(context: vscode.ExtensionContext, files: FileLookup): void {
   const collection = vscode.languages.createDiagnosticCollection(LANGUAGE);
   const timers = new Map<string, ReturnType<typeof setTimeout>>();
   const severities = {
@@ -154,7 +155,10 @@ function registerDiagnostics(context: vscode.ExtensionContext, imageExists: (fil
       collection.delete(doc.uri);
       return;
     }
-    collection.set(doc.uri, findProblems(splitLines(doc.getText()), imageExists).map(p => {
+    const lines = splitLines(doc.getText());
+    // VS Code tells the encoding since 1.100
+    const encoding = encodingProblem(lines, (doc as { encoding?: string }).encoding);
+    collection.set(doc.uri, [...(encoding ? [encoding] : []), ...findProblems(lines, files)].map(p => {
       const first = doc.lineAt(p.startLine);
       const range = new vscode.Range(
         p.startLine, first.firstNonWhitespaceCharacterIndex, p.endLine, doc.lineAt(p.endLine).text.trimEnd().length);

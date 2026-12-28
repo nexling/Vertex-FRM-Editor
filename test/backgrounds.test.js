@@ -6,7 +6,7 @@ const { copyStatements, pasteStatements } = require('../out/formClipboard.js');
 const { findProblems } = require('../out/diagnostics.js');
 
 const L = s => s.split('\n');
-const problems = (s, exists) => findProblems(L(s), exists).map(p => `${p.severity} ${p.message}`);
+const problems = (s, exists) => findProblems(L(s), { imageExists: exists }).map(p => `${p.severity} ${p.message}`);
 
 test('reads values, expressions, continuations and comments', () => {
   const [a, b, c] = findBackgrounds(L(
