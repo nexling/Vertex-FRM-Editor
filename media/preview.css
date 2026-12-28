@@ -8,7 +8,7 @@
   background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .unindexed-strip button:hover { background: var(--vscode-button-hoverBackground); }
 /* --u: one pixel of the native window, zoomed. A cell is 7 x 22 of them in every window style. */
-:root { --frm-font-size: 11px; --u: calc(var(--frm-font-size) / 11); --col-w: calc(7 * var(--u)); --row-h: calc(22 * var(--u)); --box-l: calc(2 * var(--u)); --box-r: calc(-2 * var(--u)); --row-gap: 0px; --col-gap: 0px; --gridline-alpha: 0; }
+:root { --frm-font-size: 11px; --u: calc(var(--frm-font-size) / 11); --col-w: calc(7 * var(--u)); --row-h: calc(22 * var(--u)); --box-l: calc(2 * var(--u)); --box-r: calc(-3 * var(--u)); --row-gap: 0px; --col-gap: 0px; --gridline-alpha: 0; }
 body { font-family: 'Times New Roman', Times, serif; padding: 12px; color: rgba(0, 0, 0, 1); }
 /* Window chrome */
 .window {
@@ -198,7 +198,7 @@ body.tab-order-active .box-resize { display: none !important; }
   .grid > .box { z-index: 1; pointer-events: none; }
   .box > * { pointer-events: auto; }
   .box .hrow { position: absolute; height: 0; box-shadow: 0 1px #fff; border-top: 1px solid #a0a0a0; }
-  .box .hrow.top { top: calc(var(--row-h) / 2); }
+  .box .hrow.top { left: var(--box-l); right: var(--box-r); top: calc(var(--row-h) / 2); }
   .box .hrow.bottom { left: var(--box-l); right: var(--box-r); top: calc(100% - var(--row-h) / 2); }
   .box .vline { position: absolute; width: 0; box-shadow: 1px 0 #fff; border-left: 1px solid #a0a0a0; top: calc(var(--row-h) / 2); bottom: calc(var(--row-h) / 2); }
   .box .vline.left { left: calc(var(--box-l)); }
@@ -259,17 +259,20 @@ body.marquee-selecting { user-select: none; }
 .grid > .push { font-family: var(--button-font, var(--ui-font)); font-size: var(--button-font-size, calc(11 * var(--u))); font-weight: var(--button-font-weight, 400); }
 .look-vx .form-area { padding: calc(10 * var(--u)) calc(9 * var(--u)) calc(9 * var(--u)) calc(10 * var(--u)); }
 
-.form-menu { display: flex; gap: calc(14 * var(--u)); padding: 0 calc(7 * var(--u)); height: calc(20 * var(--u)); align-items: center;
+.form-menu { display: flex; gap: calc(14 * var(--u)); padding: 0 calc(7 * var(--u)); height: calc(19 * var(--u)); align-items: center;
   background: #fff; border-bottom: 1px solid #dcdcdc; font: calc(12 * var(--u)) 'Segoe UI', sans-serif; user-select: none; }
 
 /* The frame around the cells. The grid ends some way before it, as in Vertex */
 .look-vx .form-panel { border: 1px solid #a0a0a0; box-shadow: inset 1px 1px #fff, 1px 1px #fff; }
-.look-vx .grid-frame { margin: calc(9 * var(--u)) calc(5 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)); }
+.look-vx .grid-frame { margin: calc(10 * var(--u)) calc(5 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)); }
 /* Vertex makes a window with a table two columns narrower than its columns */
-.look-vx .with-table .grid-frame { margin-right: calc(-9 * var(--u)); }
-.look-only .grid-frame { padding: 0 calc(16 * var(--u)) calc(32 * var(--u)) 0; }
+.look-vx .with-table .grid-frame { margin-right: calc(-7 * var(--u)); margin-bottom: calc(11 * var(--u)); }
+.look-only .grid-frame { padding: 0 calc(17 * var(--u)) calc(32 * var(--u)) 0; }
+/* An 'only' form starts a little above and left of its first cell */
+.look-only .form-area:not(.with-tabs) .grid-frame { margin: calc(-2 * var(--u)) 0 0 calc(-1 * var(--u)); }
+.look-only .form-area.no-bottom-bar:not(.with-tabs) .grid-frame { margin-top: calc(-4 * var(--u)); margin-bottom: calc((4 + var(--end, 0)) * var(--u)); }
 .look-only .form-area.with-tabs { padding: calc(6 * var(--u)) calc(8 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)); }
-.look-only .with-tabs .form-menu { margin: calc(-6 * var(--u)) calc(-8 * var(--u)) calc(6 * var(--u)) calc(-6 * var(--u)); }
+.look-only .with-tabs .form-menu { height: calc(20 * var(--u)); margin: calc(-6 * var(--u)) calc(-8 * var(--u)) calc(6 * var(--u)) calc(-6 * var(--u)); }
 .look-only .with-tabs .form-panel { border: calc(3 * var(--u)) solid #f9f9f9; outline: 1px solid #e5e5e5; }
 /* Only drawn when something reaches outside port_size: otherwise the window's own frame shows where it ends */
 .has-overflow > .grid { outline: 1px dashed rgba(104, 104, 104, .6); }
@@ -286,7 +289,12 @@ body.marquee-selecting { user-select: none; }
 .look-only .tab { background: #f3f3f3; border: 1px solid #e5e5e5; border-bottom: 0; }
 .look-only .tab.active { background: #f9f9f9; }
 
-.status-bar { display: flex; height: calc(23 * var(--u)); box-sizing: border-box; border-top: 1px solid #d7d7d7; }
+.look-vx .with-tabs:not(.auto-height) .grid-frame { margin-bottom: calc(11 * var(--u)); }
+/* A picture without mode 1 or 2 makes the window a little larger */
+.look-vx .with-plain-picture:not(.with-table) .grid-frame { margin-right: calc(7 * var(--u)); }
+.look-vx .with-plain-picture:not(.with-table, .auto-height, .with-tabs) .grid-frame { margin-bottom: calc(11 * var(--u)); }
+.look-only .with-tabs .grid-frame { padding-right: calc(16 * var(--u)); }
+.status-bar { letter-spacing: 0; display: flex; height: calc(23 * var(--u)); box-sizing: border-box; border-top: 1px solid #d7d7d7; }
 .status-bar span { display: flex; align-items: center; padding-left: calc(3 * var(--u)); border-right: 1px solid #d7d7d7; flex: 1; }
 .status-bar span:first-child { flex: none; width: calc(120 * var(--u)); box-sizing: border-box; }
 
@@ -309,7 +317,10 @@ body.marquee-selecting { user-select: none; }
   margin: calc(9 * var(--u)) calc(21 * var(--u)) 0 calc(6 * var(--u)); border-bottom: 1px solid #a0a0a0; box-shadow: 0 1px #fff; }
 .option-bar .option-row { flex-wrap: nowrap; gap: calc(9 * var(--u)); height: calc(22 * var(--u)); align-items: center; padding-left: calc(8 * var(--u)); }
 .option-bar .option { flex: none; }
-.look-vx .with-options .grid-frame { margin-top: calc(3 * var(--u)); }
+.look-vx .with-options .grid-frame { margin-top: calc(4 * var(--u)); }
+/* Without port_size rows the window ends at the lowest control (automaticEnd) */
+.look-vx .auto-height:not(.with-table) .grid-frame { margin-bottom: calc((9 + var(--end, 0)) * var(--u)); }
+.look-vx .auto-height.with-tabs:not(.with-table) .grid-frame { margin-bottom: calc((11 + var(--end, 0)) * var(--u)); }
 .look-vx .window-btn.ok, .look-only .with-tabs .window-buttons .ok { border-color: #0078d4; }
 .window-btn.save { color: #a0a0a0; background: #f9f9f9; border-color: #e9e9e9; }
 /* The form's own buttons (row 100) sit at a column of the bar, so they can cover each other: hovering brings one up */
@@ -320,9 +331,10 @@ body.marquee-selecting { user-select: none; }
 
 /* Fields */
 .field { display: flex; align-items: center; padding: 0; align-self: center; height: calc(19 * var(--u)); }
-.field.dropdown { height: var(--row-h); }
+.field.dropdown { height: var(--row-h); top: calc(1 * var(--u)); }
+.look-only .field.dropdown { height: calc(20 * var(--u)); top: calc(2 * var(--u)); align-self: start; }
 /* Plain fields reach a little past their last cell; Courier sits lower in its row */
-.look-only .grid > .field:not(.dropdown) { margin-right: calc(-5 * var(--u)); }
+.look-only .grid > .field:not(.dropdown) { margin-right: calc(-6 * var(--u)); }
 :is(.font-courier, .font-courier-bold) .grid > .text { margin-top: calc(3 * var(--u)); }
 :is(.button-font-courier, .button-font-courier-bold) .grid > .push .label { position: relative; top: calc(1.5 * var(--u)); }
 .grid > .text[data-box-rows] { margin-left: calc(-3 * var(--u)); }
@@ -348,12 +360,14 @@ body.marquee-selecting { user-select: none; }
 }
 .field.right-align :is(input, select, textarea) { text-align: right; }
 .field.center-align :is(input, select, textarea) { text-align: center; }
+.field.no-frame:not(.multi-line) { height: calc(14 * var(--u)); }
 .field.no-frame :is(input, select, textarea) { border-color: transparent; background-clip: padding-box; }
 /* Must have a value: pink. Listed values only: grey. In a dropdown the colour is inside the white control */
 .field.required :is(input, select, textarea) { background-color: #ffc0c0; }
-.field.dropdown:is(.required, .list-only) :is(input, select) { --inside: #f0f0f0;
+.look-only .field.dropdown.list-only :is(input, select) { background: #fdfdfd; border-color: #d2d2d2; border-bottom-color: #bcbcbc; }
+.look-vx .field.dropdown:is(.required, .list-only) :is(input, select) { --inside: #f0f0f0;
   background: linear-gradient(var(--inside), var(--inside)) calc(3 * var(--u)) 50% / calc(100% - 22 * var(--u)) calc(13 * var(--u)) no-repeat #fff; }
-.field.dropdown.required :is(input, select) { --inside: #ffc0c0; }
+.look-vx .field.dropdown.required :is(input, select) { --inside: #ffc0c0; }
 
 /* Push buttons hug their content like text; fitTextSpans() sizes the grid span to match */
 .push { display: inline-flex; align-items: center; gap: calc(3 * var(--u)); align-self: center; height: calc(13 * var(--u)); font-family: inherit; font-size: inherit; }
@@ -366,15 +380,27 @@ body.marquee-selecting { user-select: none; }
   font-family: inherit; font-size: inherit; line-height: 1; white-space: nowrap; cursor: default;
 }
 :is(.push, .bottom-bar-button) :is(input[type="radio"], input[type="checkbox"]) { width: calc(13 * var(--u)); height: calc(13 * var(--u)); margin: 0; }
+:is(.push, .bottom-bar-button) :is(input[type="radio"], input[type="checkbox"]):not(:checked) { appearance: none; -webkit-appearance: none; box-sizing: border-box;
+  background: #f5f5f5; border: 1px solid #626262; border-radius: calc(3 * var(--u)); }
+:is(.push, .bottom-bar-button) input[type="radio"]:not(:checked) { border-radius: 50%; }
+.grid > .push > input { position: relative; top: calc(-.6 * var(--u)); }
 
-.look-vx .push .btn { padding: 0 calc(7.5 * var(--u)); }
-.look-only .button-font-sans .push .btn, .look-only .button-font-arial .push .btn { padding: 0 calc(4 * var(--u)); }
+/* Without a label Vertex makes a button lower, from the same top */
+.look-only .grid > .push:is(.radio, .checkbox):has(> .label:empty) { top: calc(-1.5 * var(--u)); }
+.look-only .button-font-sans .push .btn { height: calc(16 * var(--u)); }
+.look-only .button-font-sans .push .btn:empty { height: calc(14 * var(--u)); margin-bottom: calc(2 * var(--u)); }
+.look-only .push.select { padding-left: 0; margin-left: calc(1 * var(--u)); }
+.look-only .button-font-sans .push.select { margin-left: calc(2 * var(--u)); }
+.look-only .button-font-arial .push .btn { padding: 0 calc(4 * var(--u)); }
+/* Their width is known (buttonWidth): the label is centred in it */
+.button-font-sans .push .btn { padding: 0; }
 .bottom-bar-button.sized .btn { width: 100%; padding: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; }
 /* Not drawn by Vertex; faint here, so it can still be selected */
 .push.not-drawn, .bottom-bar-button.not-drawn { opacity: .35; }
 
 /* Images: at their own size (--nw, --nh from the page script) or smaller to fit, in the top left corner */
 .image { position: relative; }
+.look-vx .grid > :is(.image, .preview, .listview) { top: calc(1 * var(--u)); }
 .image img { width: 100%; height: calc(100% - 2 * var(--u)); max-width: calc(var(--nw, 9999) * var(--u)); max-height: calc(var(--nh, 9999) * var(--u));
   object-fit: contain; object-position: 0 0; display: block; }
 .image.auto-cols img { width: calc(var(--nw, 7) * var(--u)); }
@@ -391,6 +417,8 @@ body.marquee-selecting { user-select: none; }
 /* List view table (page_listview): headings, filters, status column, the current row and empty ones; no data */
 .listview { --lv-row: calc(17 * var(--u)); --lv-line: #f0f0f0; position: relative; z-index: 2; font-size: calc(11 * var(--u));
   background: #fff; border: 1px solid #a0a0a0; box-shadow: inset 0 0 0 1px #f0f0f0, inset 0 0 0 2px #696969; box-sizing: border-box; font-family: var(--ui-font); }
+/* The table reaches a little outside its cells */
+.grid > .listview { margin-right: calc(-2 * var(--u)); }
 .listview > .delete-button { top: -17px; right: -6px; z-index: 14; }
 .lv-table { position: absolute; inset: 2px; display: flex; overflow: hidden; }
 .lv-status, .lv-col { flex: none; box-sizing: border-box; border-right: 1px solid var(--lv-line); }
@@ -412,11 +440,12 @@ body.marquee-selecting { user-select: none; }
 /* The filter button: a funnel */
 .lv-filter::before { content: ""; position: absolute; right: 0; top: 0; bottom: 0; width: calc(17 * var(--u)); box-sizing: border-box; background: #f0f0f0;
   border: 1px solid; border-color: #fff #696969 #696969 #fff; }
-.lv-filter::after { content: ""; position: absolute; right: calc(3 * var(--u)); top: calc(5 * var(--u)); width: calc(11 * var(--u)); height: calc(10 * var(--u)); background: #505050;
-  clip-path: polygon(0 0, 100% 0, 60% 50%, 60% 100%, 40% 85%, 40% 50%); }
+.lv-filter::after { content: ""; position: absolute; right: calc(3 * var(--u)); top: calc(5 * var(--u)); width: calc(11 * var(--u)); height: calc(10 * var(--u));
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 11 10'%3E%3Cpath d='M.5 .5h10v1L6.5 5.5v4h-2v-4L.5 1.5z' fill='%23d8d8d8' stroke='%23606060'/%3E%3Cpath d='M10.5 1.5L6.5 5.5v4h-2' fill='none' stroke='%23000'/%3E%3C/svg%3E") 0 0 / 100% 100% no-repeat; }
 .lv-current { height: var(--lv-row); background: #f0f0f0; border: solid #0078d4; border-width: 1px 0; }
 .lv-status .lv-current { border-color: transparent; }
-.lv-col.lv-first .lv-current { background: #fff; border: 1px solid #000; }
+.lv-col.lv-first .lv-current { background: #fff; border: 1px solid #696969; }
+.lv-col:last-child .lv-current { border-right-width: 1px; }
 .lv-table:not(.no-filter, .no-head) .lv-first .lv-current { border-top: 0; }
 .lv-current.lv-required { background: #ffc0c0; }
 .lv-status .lv-head, .lv-status .lv-filter { cursor: inherit; }

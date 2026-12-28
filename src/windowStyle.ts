@@ -23,7 +23,7 @@ export interface FieldShape {
   rows: number;
   noFrame: boolean;
   required: boolean;
-  /** Only the listed values: the text part is grey. */
+  /** Only the listed values: the text part is grey, in 'only' the whole control is paler. */
   listOnly: boolean;
 }
 
@@ -35,23 +35,53 @@ export function fieldNotDrawn(look: WindowLook, type: number, tail: string): str
   const isValue = (s: string) => /^[-+\d.(][-+*/\d.()]*$/.test(s) || /@\w+@/.test(s);
   // Without revision 2, a list may start where the ignore value should be
   const ok = quoted === undefined ? isValue(plain ?? '') : quoted !== '' && (look !== 'vxuirev2' || isValue(quoted));
-  return ok ? undefined : 'ignore value missing or not a number';
+  if (!ok) return 'ignore value missing or not a number';
+  if (look === 'vxuirev2' && /^\s*(?:"[^"]*"|\S+)\s+[!{]/.test(tail)) return 'with revision 2, a comment or {braces} after the ignore value';
+  return undefined;
 }
 
-/** tail: the rest of the field's line after its length, from the ignore value on. */
-export function fieldShape(look: WindowLook, field: { type: number; values: string[]; lines?: number; tail?: string }): FieldShape {
+/** The file a "path:<name>" value names; '' when Vertex can't find any for it, as with a space after the colon. */
+function listFile(value: string): string | undefined {
+  const m = value.match(/^\s*path:(.*)$/i);
+  return m ? (/^\s/.test(m[1]) ? '' : m[1].trim()) : undefined;
+}
+
+/**
+ * tail: the rest of the field's line after its length, from the ignore value on.
+ * listFound: whether the values file of a "path:<name>" exists.
+ */
+export function fieldShape(
+  look: WindowLook,
+  field: { type: number; values: string[]; lines?: number; tail?: string },
+  listFound: (name: string) => boolean = () => true
+): FieldShape {
   const has = (flag: number) => (field.type & flag) !== 0;
-  // VXUI without revision 2 also gives an unlocked field a list when anything, even a comment, follows its ignore value
-  const dropdown = field.values.length > 0 || (look === 'vxui' && !has(LOCKED) && /^\s*\S+\s+\S/.test(field.tail ?? ''));
+  const { values, tail = '' } = field;
+  const file = values.length ? listFile(values[0]) : undefined;
+  const missing = file !== undefined && !(file && listFound(file));
+  // Without its file a list is no list. In VXUI other values after it still make one
+  const list = missing ? look !== 'only' && values.length > 1
+    : values.length > 0
+      // VXUI without revision 2 makes a list of anything that follows the ignore value; 'only' just of a comment
+      || (look === 'vxui' && /^\s*\S+\s+\S/.test(tail))
+      || (look === 'only' && /^\s*\S+\s+!\s/.test(tail));
+  const dropdown = list && !has(LOCKED);
   return {
     dropdown,
     extraCols: !dropdown ? 0 : look !== 'only' ? 2 : has(NO_TYPING) ? 3 : 4,
-    // Several lines and "no frame" only work with revision 2
+    // Several lines only work with revision 2
     rows: look === 'vxuirev2' && !dropdown ? Math.max(1, field.lines ?? 1) : 1,
-    noFrame: look === 'vxuirev2' && has(NO_FRAME),
+    noFrame: look !== 'only' && has(NO_FRAME) && !dropdown,
     required: look !== 'only' && has(REQUIRED),
-    listOnly: look !== 'only' && dropdown && has(NO_TYPING) && !has(LOCKED)
+    listOnly: dropdown && has(NO_TYPING)
   };
+}
+
+/** Why Vertex leaves a button out of the form; undefined when it draws it. */
+export function buttonNotDrawn(look: WindowLook, button: { kind: 'radio' | 'checkbox' | 'select'; label: string; name?: string }): string | undefined {
+  if (button.kind === 'select') return !button.label && look !== 'only' ? 'no label' : undefined;
+  if (!button.name) return 'no variable';
+  return button.name.length === 1 ? 'the variable has a one-letter name' : undefined;
 }
 
 export interface WindowButton {
@@ -85,18 +115,30 @@ export function windowFonts(text: string, look: WindowLook): { text: FormFont; f
   return { text: font('text_font'), field: font('field_font') };
 }
 
-// Pixels per character of Microsoft Sans Serif 11, from the space on
-const SANS_WIDTHS = '33466A72444634336666666666336666A7788779836769897987787A777333564666663663363966664636686664346';
+// Pixels per character (hexadecimal) of Microsoft Sans Serif 11, as Windows draws it: characters 32-126 and 160-255
+const SANS_WIDTHS = '33576862334633356666666666336666b7778768835769887887787b777353663666663662262866663536685554247';
+const SANS_WIDTHS_160 = '33666626394663864633366333468886777777a7777733338888888688888776666666a6666624446666666666666565';
 
-/** About how wide a label is, in native pixels. The page measures the real width; this is for the automatic size. */
+/** How wide a label is, in native pixels: exact for 'sans', and about right for the other fonts. */
 export function labelWidth(label: string, font: FormFont): number {
   if (font.startsWith('courier')) return label.length * 7;
   let width = 0;
   for (const c of label) {
-    const w = SANS_WIDTHS[c.charCodeAt(0) - 32] ?? '6';
-    width += w === 'A' ? 10 : Number(w);
+    const code = c.charCodeAt(0);
+    width += parseInt((code < 160 ? SANS_WIDTHS[code - 32] : SANS_WIDTHS_160[code - 160]) ?? '6', 16);
   }
   return Math.round(width * (font === 'bold' ? 1.35 : 1));
+}
+
+/** How wide a push button with a 'sans' label is drawn, in native pixels. VXUI makes it whole columns wide, less a gap. */
+export function buttonWidth(look: WindowLook, label: string): number {
+  const width = labelWidth(label, 'sans');
+  return look === 'only' ? width + 10 : 7 * Math.ceil((width + 14) / 7) - 2;
+}
+
+/** A label without quotes or braces is a single word; a comment is none. Undefined when rest starts with something else. */
+export function bareLabel(rest: string): string | undefined {
+  return rest.match(/^\s*([^\s!"{][^\s]*)/)?.[1];
 }
 
 /** An element on the grid: its first column, its width in columns, and what it is. */
@@ -112,6 +154,16 @@ export function automaticCols(look: WindowLook, elements: PlacedWidth[]): number
   if (look !== 'only') return Math.ceil(Math.max(...elements.map(end)) + Math.min(...elements.map(e => e.col)) + 1 - 0.2);
   const room = { text: 4, field: 4, dropdown: 1, button: 0, check: 3, other: 0 };
   return Math.ceil(Math.max(...elements.map(e => end(e) + room[e.kind])) - 0.2);
+}
+
+/** An element's last row on the grid and what it is; a box ends halfway its last row. */
+export interface PlacedEnd { row: number; kind: 'text' | 'check' | 'field' | 'button' | 'dropdown' | 'picture' | 'box' | 'table'; }
+
+/** How far a window without port_size rows goes on below its last row, in native pixels: Vertex ends it at the lowest control. */
+export function automaticEnd(elements: PlacedEnd[]): number {
+  if (!elements.length) return 0;
+  const below = { text: -4, check: -4, field: 0, button: 0, dropdown: 2, picture: 2, box: -9, table: 0 };
+  return Math.max(...elements.map(e => e.row * 22 + below[e.kind])) - Math.max(...elements.map(e => e.row)) * 22;
 }
 
 /** port_size= rows columns. Of several, Vertex uses the last. */

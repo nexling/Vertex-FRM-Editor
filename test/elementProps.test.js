@@ -157,6 +157,12 @@ test('a button action that is neither a program nor a variable is custom', () =>
   assert.deepEqual(setElementProp(empty, { type: 'pushbutton', index: 1 }, 'custom', '$OK2'), ['button(1)= 6 2 "Go" $OK2']);
 });
 
+test('a button label without quotes', () => {
+  const lines = ['pushbutton(1)= 1 3 @NAME@ CHECKBOX HA=1;0'];
+  const { values } = readElementProps(lines)['pushbutton:1'];
+  assert.deepEqual([values.label, values.kind, values.variable], ['@NAME@', 'checkbox', 'HA']);
+});
+
 test('button label and action', () => {
   assert.deepEqual(changed(set('pushbutton', 1, 'label', 'Go on')), ['button(1)= 6 2 "Go on"  @go.prg(A) P']);
   assert.deepEqual(changed(set('pushbutton', 2, 'label', '{CHK_LBL}')), ['pushbutton(2)= 7 2 {CHK_LBL} CHECKBOX CHK=1;0']);

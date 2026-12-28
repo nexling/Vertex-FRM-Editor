@@ -3,6 +3,7 @@
 
 import { ALIGNMENTS, PLACEMENTS, editBackground, findBackgrounds } from './backgrounds';
 import { parseButtonAssignment } from './buttonAssignment';
+import { bareLabel } from './windowStyle';
 import { ElementRef, addToTab, keyOf, updateOptLists } from './elementEdits';
 import { Section, collectContinuedStatement, formatIndexStatement, insertIntoSection, statementKeyword, wrapWidthFromFirstLine } from './frmSections';
 import { Statement, Token, groupFixedValues, itemKind, listTokens, optListKind, parseStatements, valueTokens } from './frmStatements';
@@ -208,7 +209,7 @@ function slotsOf(type: string, tokens: Token[]): Slots {
       // Bottom bar: 100 rowpos col label
       const bottom = tokens[0]?.text === '100' && isNumber(tokens[2]);
       const at = bottom ? 3 : 2;
-      const label = isString(tokens[at]) ? at : undefined;
+      const label = isString(tokens[at]) || (tokens[at] && bareLabel(tokens[at].text)) ? at : undefined;
       const from = label === undefined ? at : at + 1;
       return { row: bottom ? undefined : 0, col: bottom ? undefined : 1, bottom: bottom ? 1 : 0, label, after: at - 1, from, to: tokens.length - 1 };
     }

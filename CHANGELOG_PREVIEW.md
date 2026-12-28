@@ -5,15 +5,18 @@
 ### Added
 
 - The preview draws a form the way Vertex BD shows it for its `vxdbase_winstyle`: `only`, `VXUI`, and `VXUI` with `revision= 2`. Fonts, cell size, window frame, menu, status bar, OK/Cancel/Save/Help, dropdowns, required and list-only fields follow the style, measured from Vertex screenshots.
-- What a style ignores is ignored in the preview too: `only` prints `#[rows,cols]*` as text instead of drawing a box, and only `VXUI` revision 2 has multi-line and frameless fields. In `VXUI` without `revision= 2` an unlocked field is a dropdown only when something follows its ignore value (values, `7 0`, even a comment).
+- What a style ignores is ignored in the preview too: `only` prints `#[rows,cols]*` as text instead of drawing a box, only `VXUI` revision 2 has multi-line fields, and frameless fields need `VXUI`. In `VXUI` without `revision= 2` an unlocked field is a dropdown only when something follows its ignore value (values, `7 0`, even a comment).
 
 - Option buttons (`option_button=`) are drawn above the form, in rows as `NEWROW` makes them.
 - Relative positions (`text(2)= d1 d0 ...`) are drawn where they end up, and stay relative when you edit: moving, adding or deleting an element rewrites the distances after it, so nothing else moves.
 - Brace texts show what Vertex prints: `{KEY "default"}`, sums like `{KEY+": "}`, the form's own `set KEY "text"` lines (for language 1) and tooltip texts `{TIP~KEY}`.
+- Boxes with 0 rows or 0 columns (`#[0,48]*`) are drawn as lines, also from column 0, and labels without quotes (`text= 8 6 @NAME@`) are shown.
 - In `VXUI`, pages that only have `opt_*` lists and no `page_header` are tabs named `Page 1`, `Page 2`, ..., as in Vertex.
 
 ### Changed
 
+- Labels, buttons, fields, boxes, tables and windows are drawn within a pixel or two of where Vertex draws them in most forms with `text_font= 5` or `VXUI`.
+- As in Vertex, a locked field is never a dropdown, nor is a field whose `path:<name>` file doesn't exist. Checkboxes and radio buttons without a variable, or with a one-letter one, are faint because Vertex doesn't draw them.
 - A form without `vxdbase_winstyle` is drawn like `only`, no longer like `VXUI`: Vertex puts OK and Cancel under the menu and ignores `port_size` there.
 - `text_font` and `field_font` set the fonts of an `only` form. Microsoft Sans Serif is spaced as tightly as in Vertex, so labels end where they do there.
 - List views look like Vertex's: white headings, filter buttons, 17-pixel rows and the current row with required columns in pink. An `only` form shows no table, because Vertex doesn't.

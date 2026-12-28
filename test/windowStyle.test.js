@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { windowLook, lookHeader, fieldNotDrawn, fieldShape, windowChrome, portSize, hasPages, automaticCols, windowFonts } = require('../out/windowStyle.js');
+const { windowLook, lookHeader, fieldNotDrawn, fieldShape, windowChrome, portSize, hasPages, automaticCols, automaticEnd, windowFonts, buttonNotDrawn, labelWidth, buttonWidth, bareLabel } = require('../out/windowStyle.js');
 
 test('the look follows vxdbase_winstyle and revision', () => {
   assert.equal(windowLook('only', undefined), 'only');
@@ -27,11 +27,51 @@ test('fields: lists, lines, frame', () => {
   assert.equal(shape('only', 1).extraCols, 0);
   assert.equal(shape('only', 1, ['a']).extraCols, 4);
   assert.equal(shape('only', 1 + 2, ['a']).extraCols, 3);
-  // Several lines and no frame: revision 2 only
+  // Several lines: revision 2 only. No frame: not in 'only', and not on a list
   assert.deepEqual(['only', 'vxui', 'vxuirev2'].map(l => shape(l, 1, [], 3).rows), [1, 1, 3]);
-  assert.deepEqual(['only', 'vxui', 'vxuirev2'].map(l => shape(l, 1 + 8192).noFrame), [false, false, true]);
+  assert.deepEqual(['only', 'vxui', 'vxuirev2'].map(l => shape(l, 1 + 8192).noFrame), [false, true, true]);
+  assert.equal(shape('vxui', 1 + 8192, ['a']).noFrame, false);
   assert.deepEqual(['only', 'vxui', 'vxuirev2'].map(l => shape(l, 1 + 8).required), [false, true, true]);
   assert.equal(shape('vxuirev2', 1 + 2, ['a']).listOnly, true);
+  // A locked field is never a list
+  for (const look of ['only', 'vxui', 'vxuirev2']) assert.deepEqual([shape(look, 1 + 4, ['a']).dropdown, shape(look, 1 + 4, ['a']).extraCols], [false, 0]);
+  // 'only' makes a list of a comment, if a space follows the !
+  assert.deepEqual(['7 ! note', '7 !note', '7 0'].map(tail => tailed('only', 1, tail).dropdown), [true, false, false]);
+});
+
+test('a list from a values file', () => {
+  const list = (look, ...values) => fieldShape(look, { type: 1, values, tail: ' 7 ' + values.map(v => `"${v}"`).join(' ') }, name => name === 'here').dropdown;
+  for (const look of ['only', 'vxui', 'vxuirev2']) {
+    assert.equal(list(look, 'path:here'), true, look);
+    assert.equal(list(look, 'path:gone'), false, look);
+    assert.equal(list(look, 'path: here'), false, look);
+    assert.equal(list(look, 'one', 'path:gone'), true, look);
+  }
+  assert.deepEqual(['only', 'vxui'].map(look => list(look, 'path:gone', 'one')), [false, true]);
+});
+
+test('buttons Vertex does not draw', () => {
+  const drawn = (look, kind, label, name) => buttonNotDrawn(look, { kind, label, name }) === undefined;
+  for (const look of ['only', 'vxui', 'vxuirev2']) {
+    assert.equal(drawn(look, 'checkbox', 'A', 'HH'), true);
+    assert.equal(drawn(look, 'checkbox', '', 'HH'), true);
+    assert.equal(drawn(look, 'radio', 'A', 'H'), false);
+    assert.equal(drawn(look, 'checkbox', 'A', undefined), false);
+    assert.equal(drawn(look, 'select', 'A', 'H'), true);
+  }
+  assert.deepEqual(['only', 'vxui'].map(look => drawn(look, 'select', '')), [true, false]);
+});
+
+test('label and button widths', () => {
+  assert.equal(labelWidth('SOB-TEXT', 'sans'), 53);
+  assert.equal(labelWidth('abc', 'courier'), 21);
+  assert.equal(buttonWidth('vxui', 'SOB-TEXT'), 68);
+  assert.equal(buttonWidth('only', 'SOB-TEXT'), 63);
+});
+
+test('a label without quotes is one word', () => {
+  assert.equal(bareLabel('  @NAME@ rest'), '@NAME@');
+  for (const rest of ['', '  ! note', '"a"', '{A}']) assert.equal(bareLabel(rest), undefined);
 });
 
 test('fields Vertex does not draw', () => {
@@ -40,6 +80,8 @@ test('fields Vertex does not draw', () => {
   for (const type of [1, 2, 4, 8, 4096]) assert.deepEqual(drawn(type, ' 7'), [true, true, true]);
   for (const tail of [' -1', ' 3+4', ' 4.2', ' "7"', ' 7 "A"', ' 7 0', ' @IGNORE@']) assert.deepEqual(drawn(1, tail), [true, true, true], tail);
   for (const tail of ['', '  ', ' ! note', ' abc', ' {7}', ' $V0', ' "" "B"', ' 7!x']) assert.deepEqual(drawn(1, tail), [false, false, false], tail);
+  // Revision 2 takes no comment or braces after the ignore value
+  for (const tail of [' 7 ! note', ' 7 !note', ' 7 {A}']) assert.deepEqual(drawn(1, tail), [true, true, false], tail);
   // A list in place of the ignore value
   assert.deepEqual(drawn(1, ' "A" "B"'), [true, true, false]);
 });
@@ -85,6 +127,13 @@ test('automatic width', () => {
   assert.equal(automaticCols('vxui', []), 1);
   assert.equal(automaticCols('vxui', [{ col: 3, cols: 10, kind: 'field' }, { col: 20, cols: 10, kind: 'other' }]), 33);
   assert.equal(automaticCols('only', [{ col: 3, cols: 10, kind: 'field' }]), 16);
+});
+
+test('automatic height ends at the lowest control', () => {
+  assert.equal(automaticEnd([]), 0);
+  assert.equal(automaticEnd([{ row: 5, kind: 'text' }]), -4);
+  assert.equal(automaticEnd([{ row: 5, kind: 'text' }, { row: 5, kind: 'dropdown' }, { row: 2, kind: 'picture' }]), 2);
+  assert.equal(automaticEnd([{ row: 4, kind: 'field' }, { row: 5, kind: 'box' }]), -9);
 });
 
 test('fonts', () => {

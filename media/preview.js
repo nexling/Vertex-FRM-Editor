@@ -318,8 +318,7 @@ window.__frmMain = function(D) {
     return (el && parseInt(el.getAttribute('data-col-offset'), 10)) || 0;
   }
 
-  // Start the box's top line to the right of a boxed label at the measured end of the text,
-  // leaving the same space as between the left line segment and the start of the text
+  // Start the box's top line to the right of a boxed label 5 native pixels after the measured end of the text
   // Measure every box first, then write: alternating reads and writes would make the browser
   // recalculate the layout once per box instead of once in total
   function fitBoxGaps() {
@@ -328,11 +327,9 @@ window.__frmMain = function(D) {
       var box = document.querySelector('.grid > .box[data-row="' + el.getAttribute('data-row') + '"][data-col="' + el.getAttribute('data-col') + '"]');
       var right = box && box.querySelector('.hrow.top.gap-right');
       if (!right) return;
-      var left = box.querySelector('.hrow.top.gap-left');
       var t = el.getBoundingClientRect();
       var b = box.getBoundingClientRect();
-      var pad = t.left - (left ? left.getBoundingClientRect().right : b.left);
-      var start = t.right - b.left + Math.max(0, pad);
+      var start = t.right - b.left + 5 * b.width / (7 * (elSpan(box.style.gridColumn) || 1));
       updates.push({ right: right, start: start, show: start < b.width - parseFloat(getComputedStyle(right).right || '0') });
     });
     updates.forEach(function(u) {
@@ -353,6 +350,32 @@ window.__frmMain = function(D) {
     if (!fitFrame) fitFrame = requestAnimationFrame(onCurrentPage(function() { fitFrame = 0; fitTextSpans(); }));
   }
 
+  // Windows spaces the letters of a label a little differently than the browser. Give each label the
+  // width it has in Vertex (data-label-width, in native pixels) by spreading the difference over its letters
+  var labelRuler = null;
+  var labelWidths = new Map();
+  function fitLabelSpacing() {
+    var area = document.querySelector('.form-area');
+    if (!area) return;
+    var px = parseFloat(getComputedStyle(area).fontSize) || basePx;
+    var family = getComputedStyle(area).fontFamily;
+    if (!labelRuler) labelRuler = document.createElement('canvas').getContext('2d');
+    labelRuler.font = px + 'px ' + family;
+    document.querySelectorAll('.grid > [data-label-width]').forEach(function(el) {
+      var host = el.querySelector('.btn, .label') || el;
+      var text = Array.prototype.map.call(host.childNodes, function(n) { return n.nodeType === 3 ? n.nodeValue : ''; }).join('').replace(/^[ \t\n]+|[ \t\n]+$/g, '');
+      if (!text) return;
+      var key = labelRuler.font + '|' + text;
+      var natural = labelWidths.get(key);
+      if (natural === undefined) {
+        if (labelWidths.size > 5000) labelWidths.clear();
+        labelWidths.set(key, natural = labelRuler.measureText(text).width);
+      }
+      var spacing = ((parseInt(el.getAttribute('data-label-width'), 10) * px / basePx - natural) / text.length).toFixed(3) + 'px';
+      if (el.style.letterSpacing !== spacing) window.__frmOwnStyle(el, function(style) { style.letterSpacing = spacing; });
+    });
+  }
+
   function fitTextSpans() {
     // A direct call does the pending frame's work now
     if (fitFrame) { cancelAnimationFrame(fitFrame); fitFrame = 0; }
@@ -360,6 +383,7 @@ window.__frmMain = function(D) {
       var m = getGridMetrics();
       if (!m || !(m.colPitch > 0)) return;
       var colGap = m.colPitch - m.colWidth;
+      fitLabelSpacing();
       // Measure all widths, then set all spans (width is max-content, so a span never changes a width)
       var spans = [];
       document.querySelectorAll('.grid > .text.draggable, .grid > .push.draggable').forEach(function(el) {
@@ -367,7 +391,7 @@ window.__frmMain = function(D) {
         if (!(w > 0)) return; // hidden (other tab): keep the estimate until it is shown
         var col = parseInt(el.getAttribute('data-col'), 10);
         if (!isFinite(col)) return;
-        spans.push({ el: el, value: (col + colOffset(el)) + ' / span ' + Math.max(1, Math.ceil((w + colGap) / m.colPitch - 0.01)) });
+        spans.push({ el: el, value: Math.max(1, col + colOffset(el)) + ' / span ' + Math.max(1, Math.ceil((w + colGap) / m.colPitch - 0.01)) });
       });
       spans.forEach(function(s) {
         if (s.el.style.gridColumn !== s.value) window.__frmOwnStyle(s.el, function(style) { style.gridColumn = s.value; });

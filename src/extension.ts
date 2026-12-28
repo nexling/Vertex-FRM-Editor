@@ -15,7 +15,7 @@ import {
 import { Background, BackgroundEdit, addBackground, findBackgrounds, imageCandidates, isTif, parseColor, validTabs } from './backgrounds';
 import { convertButtons, registerLanguageFeatures, usesMixedButtons } from './languageFeatures';
 import { EXO_FIELD, Listview, columnOrder, hasNoColumnHeaders, listviewTabs, parseFilterRow, parseListviews } from './listview';
-import { automaticCols, fieldNotDrawn, fieldShape, FieldShape, FormFont, hasPages, labelWidth, lookHeader, PlacedWidth, portSize, windowChrome, WindowChrome, windowFonts, windowLook, WindowLook } from './windowStyle';
+import { automaticCols, automaticEnd, bareLabel, buttonNotDrawn, buttonWidth, fieldNotDrawn, fieldShape, FieldShape, FormFont, hasPages, labelWidth, lookHeader, PlacedEnd, PlacedWidth, portSize, windowChrome, WindowChrome, windowFonts, windowLook, WindowLook } from './windowStyle';
 import { absolutePositions, keepRelativePositions } from './relativePositions';
 import { braceText, formStrings } from './formText';
 import { OptionButton, parseOptionButtons } from './optionButtons';
@@ -1427,6 +1427,7 @@ interface FrmPushButton {
   value?: string; // value spec (e.g., 1 or 1;0)
   action?: 'program' | 'variable';
   program?: string;
+  notDrawn?: string; // why Vertex doesn't draw it, if so
   isBottomBar?: boolean; // true if this is a bottom bar button (row = 100)
   bottomBarRow?: number; // position in bottom bar (extracted from second number after 100)
 }
@@ -1474,6 +1475,7 @@ interface FrmModel {
   revision?: number; // revision value (1 or 2) affects group format
   look: WindowLook; // how the two above make Vertex draw the form
   fonts: { text: FormFont; field: FormFont };
+  endRoom: number; // native pixels below the last row, without port_size rows
   optionButtons: OptionButton[][]; // rows of buttons above the form
   strings: Record<string, string>; // the form's own set KEY "text" values
   contentCols: number; // last column with something on it
@@ -1706,13 +1708,14 @@ function parseFrm(src: string): FrmModel {
   const tabPreviews: Record<number, number[]> = {};
 
   // text= row col {label} OR text= row col "label" OR text(n)= row col ...
-  const textRegex = /^\s*text\s*(?:\(\s*(\d+)\s*\))?\s*=\s*(\d+)\s+(\d+)(?:\s*(?:"([^"]*)"|\{([^}]*)\}))?/gim;
+  // or a single word: text= row col @NAME@
+  const textRegex = /^\s*text\s*(?:\(\s*(\d+)\s*\))?\s*=\s*(\d+)\s+(\d+)(?:[ \t]*(?:"([^"]*)"|\{([^}]*)\})|[ \t]+([^\n]+))?/gim;
   let tm: RegExpExecArray | null;
   while ((tm = textRegex.exec(text))) {
     const idx = tm[1] != null ? Number(tm[1]) : undefined;
     const row = Number(tm[2]);
     const col = Number(tm[3]);
-    const raw = ((tm[4] ?? tm[5] ?? '') as string).trim();
+    const raw = tm[4] ?? tm[5]?.trim() ?? bareLabel(tm[6] ?? '') ?? '';
     // If came from braces (tm[4]), support concatenation like {LABEL2+":"} by resolving tokens and concatenating
     let content = (tm[5] != null)
       ? normalizeBraceText(raw)
@@ -1726,12 +1729,12 @@ function parseFrm(src: string): FrmModel {
       // Note: Column adjustment for box text is handled in the box positioning logic,
       // not here to avoid repeated shifts during serialization
     }
-    texts.push({ index: idx, row, col, content });
+    texts.push({ index: idx, row, col, content: content.trimEnd() });
   }
 
   // pushbutton(n)= ... OR button(n)= ... (treat 'button' as synonym for 'pushbutton')
   // Now handles both regular buttons (row col {label}) and bottom bar buttons (100 rowpos 0 {label})
-  const pbRegex = /^\s*(?:pushbutton|button)\s*(?:\(\s*(\d+)\s*\))?\s*=\s*(\d+)[ \t]+(\d+)(?:[ \t]+(\d+))?[ \t]*(?:(?:"([^"]*)"|\{([^}]*)\}))?[ \t]*([^\n]*)/gim;
+  const pbRegex = /^\s*(?:pushbutton|button)\s*(?:\(\s*(\d+)\s*\))?\s*=\s*(\d+)[ \t]+(\d+)(?:[ \t]+(\d+))?[ \t]*(?:"([^"]*)"|\{([^}]*)\}|([^\s!"{][^\s]*))?[ \t]*([^\n]*)/gim;
   let pbm: RegExpExecArray | null;
   while ((pbm = pbRegex.exec(text))) {
     const idx = pbm[1] != null ? Number(pbm[1]) : undefined;
@@ -1757,9 +1760,8 @@ function parseFrm(src: string): FrmModel {
       col = secondNum;
     }
     
-  const raw = ((pbm[5] ?? pbm[6] ?? '') as string).trim();
-  const label = (pbm[6] != null) ? normalizeBraceText(raw) : raw;
-    const tail = (pbm[7] || '').trim();
+    const label = (pbm[6] != null ? normalizeBraceText(pbm[6].trim()) : pbm[5] ?? pbm[7] ?? '').trimEnd();
+    const tail = (pbm[8] || '').trim();
 
     let kind: PushKind = 'select';
     let name: string | undefined;
@@ -1775,13 +1777,20 @@ function parseFrm(src: string): FrmModel {
       program = extractProgramFromTail(cleanedTail);
       if (program) action = 'program';
     }
-    pushbuttons.push({ index: idx, row, col, label, kind, name, value, action, program, isBottomBar, bottomBarRow });
+    const notDrawn = buttonNotDrawn(look, { kind, label, name });
+    pushbuttons.push({ index: idx, row, col, label, kind, name, value, action, program, notDrawn, isBottomBar, bottomBarRow });
   }
 
   // field= NAME type row col len ignore ["choices"...] OR field(n)= ...
   // NAME can be: plain (A-Z0-9_$), quoted ("$NAME"), angle-bracketed (<NAME>), or both ("<NAME>")
   // The width may carry decimals (10.2) or a line count (30|3)
   const fieldRegex = /^\s*field\s*(?:\(\s*(\d+)\s*\))?\s*=\s*"?\s*<?([$\w]+)>?\s*"?\s+([\d+]+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\.\d+|\|(\d+))?(?!\S)([^\n]*)/gim;
+  // Without a folder to look in, nothing says that a list is missing
+  const listFound = (name: string) => {
+    if (resolveFieldValues(name).kind !== 'missing') return true;
+    const dirs = getFormsDirs();
+    return !dirs || !(fs.existsSync(dirs.custom) || fs.existsSync(dirs.system));
+  };
   let fm: RegExpExecArray | null;
   while ((fm = fieldRegex.exec(text))) {
     const idx = fm[1] != null ? Number(fm[1]) : undefined;
@@ -1816,7 +1825,7 @@ function parseFrm(src: string): FrmModel {
     }
     const values = Array.from(tail.matchAll(/"([^"]+)"/g)).map(x => x[1]);
     const exo = (type & EXO_FIELD) !== 0;
-    const shape = fieldShape(look, { type, values, lines: fm[7] != null ? Number(fm[7]) : undefined, tail });
+    const shape = fieldShape(look, { type, values, lines: fm[7] != null ? Number(fm[7]) : undefined, tail }, listFound);
     const notDrawn = fieldNotDrawn(look, type, tail);
     fields.push({ index: idx, name, nameFormat, type, typeExpr: normalizedTypeExpr, locked, rightAlign, centerAlign, shape, notDrawn, exo, row, col, len, values });
   }
@@ -1965,15 +1974,15 @@ function parseFrm(src: string): FrmModel {
   // Exclude bottom bar buttons (isBottomBar=true) and hidden fields (shown in the side panel)
   const gridFields = fields.filter(f => !isHiddenField(f) && (!listMode || f.exo));
   const gridTexts = texts.filter(t => t.index == null || !columnIndexes.has(t.index));
-  const contentMaxRow = Math.max(
-    listviews.reduce((a, l) => Math.max(a, l.row + Math.max(1, l.rows) - 1), 0),
-    gridTexts.reduce((a, t) => Math.max(a, t.row), 0),
-    gridFields.reduce((a, f) => Math.max(a, f.row + f.shape.rows - 1), 0),
-    pushbuttons.filter(p => !p.isBottomBar).reduce((a, p) => Math.max(a, p.row), 0),
-    boxes.reduce((a, b) => Math.max(a, b.row + Math.max(1, b.rows)), 0), // the bottom line is halfway the row after it
-    images.reduce((a, i) => Math.max(a, i.row + Math.max(1, i.rows) - 1), 0),
-    previews.reduce((a, p) => Math.max(a, p.row + Math.max(1, p.rows) - 1), 0)
-  );
+  const ends: PlacedEnd[] = [
+    ...listviews.map(l => ({ row: l.row + Math.max(1, l.rows) - 1, kind: 'table' as const })),
+    ...gridTexts.filter(t => t.content || look === 'only').map(t => ({ row: t.row, kind: 'text' as const })),
+    ...gridFields.map(f => ({ row: f.row + f.shape.rows - 1, kind: f.shape.dropdown ? 'dropdown' as const : 'field' as const })),
+    ...pushbuttons.filter(p => !p.isBottomBar).map(p => ({ row: p.row, kind: p.kind === 'select' ? 'button' as const : 'check' as const })),
+    ...boxes.map(b => ({ row: b.row + b.rows, kind: 'box' as const })), // the bottom line is halfway the row after it
+    ...[...images, ...previews].map(p => ({ row: p.row + Math.max(1, p.rows) - 1, kind: 'picture' as const }))
+  ];
+  const contentMaxRow = ends.reduce((max, e) => Math.max(max, e.row), 0);
   // Widths in columns; labels are estimated, as only the page can measure them
   const control = look === 'only' ? { button: 12, check: 18 } : { button: 14, check: 17 };
   const widths: PlacedWidth[] = [
@@ -2013,7 +2022,7 @@ function parseFrm(src: string): FrmModel {
     Object.keys(tabPreviews).forEach(k => { tabPreviews[Number(k)] = uniqueNums(tabPreviews[Number(k)]); });
   }
 
-  return { title, rows, cols, portRows: requestedRows, portCols: requestedCols, winstyle, revision, look, fonts, chrome, strings, contentCols: contentMaxCol, optionButtons: parseOptionButtons(text, look), texts, fields, pushbuttons, boxes, images, backgrounds, previews,
+  return { title, rows, cols, portRows: requestedRows, portCols: requestedCols, winstyle, revision, look, fonts, endRoom: automaticEnd(ends), chrome, strings, contentCols: contentMaxCol, optionButtons: parseOptionButtons(text, look), texts, fields, pushbuttons, boxes, images, backgrounds, previews,
     listviews, filterRow: parseFilterRow(text), noColumnHeaders: hasNoColumnHeaders(text), triggers, tabOrder, tabs: sortedTabs, tabBackgrounds: sortedTabs ? tabBackgrounds : undefined, tabTexts: sortedTabs ? tabTexts : undefined, tabFields: sortedTabs ? tabFields : undefined, tabPushButtons: sortedTabs ? tabPushButtons : undefined, tabImages: sortedTabs ? tabImages : undefined, tabPreviews: sortedTabs ? tabPreviews : undefined };
 }
 
@@ -2561,24 +2570,35 @@ function formBraceText(expr: string, strings: Record<string, string>): string {
 // original column, and the page subtracts it again when turning a drop position into a column.
 const BOX_LABEL_OFFSET = 2;
 
+/** A label's markup: Vertex keeps every space in it. */
+function labelHtml(label: string): string {
+  return escapeHtml(label).replace(/^ +| {2,}/g, spaces => '\u00a0'.repeat(spaces.length));
+}
+
+/** The label's native width, for the page to space its letters by (fitLabelSpacing). Only known exactly for 'sans'. */
+function labelWidthAttr(label: string, font: FormFont): string {
+  return label && font === 'sans' ? ` data-label-width="${labelWidth(label, font)}"` : '';
+}
+
 // Parse and remove any box directives from concatenated text content.
-// Format: #[rows,columns]* where rows and columns are positive integers.
+// Format: #[rows,columns]*. With 0 rows it is a horizontal line, with 0 columns a vertical one.
 function extractBoxesFromContent(content: string, startRow: number, startCol: number): { cleaned: string; boxes: FrmBox[] } | null {
   const re = /#\s*\[\s*(\d+)\s*,\s*(\d+)\s*\]\s*\*/g;
   let m: RegExpExecArray | null;
   let any = false;
   const found: FrmBox[] = [];
   // Compute a cleaned version to measure visible label length
-  const cleanedPreview = content.replace(re, '').replace(/\s+$/, '');
+  const cleanedPreview = content.replace(re, '').trimEnd();
   const labelLen = (cleanedPreview.trim()).length; // approx. character span of label
   // Box positioning: text will be positioned normally, box draws around it
   while ((m = re.exec(content))) {
     const rows = Number(m[1]);
     const cols = Number(m[2]);
-    if (Number.isFinite(rows) && Number.isFinite(cols) && rows > 0 && cols > 0) {
+    if (rows > 0 || cols > 0) {
       // Create box at the same position as the text, with gap for the label
       // Label is drawn BOX_LABEL_OFFSET columns in from the corner; the gap gets 1 column of padding each side
-      found.push({ row: startRow, col: startCol, rows, cols, gapStart: BOX_LABEL_OFFSET, gapSpan: Math.max(0, labelLen) + 2 });
+      const gap = labelLen ? { gapStart: BOX_LABEL_OFFSET, gapSpan: labelLen + 2 } : {};
+      found.push({ row: startRow, col: startCol, rows, cols, ...gap });
       any = true;
     }
   }
@@ -2704,11 +2724,14 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     // Find associated box for this text element to store box dimensions
     const associatedBox = model.boxes.find(b => b.row === t.row && b.col === t.col);
     const boxData = associatedBox ? ` data-box-rows="${associatedBox.rows}" data-box-cols="${associatedBox.cols}" data-col-offset="${BOX_LABEL_OFFSET}"` : '';
-    const drawCol = t.col + (associatedBox ? BOX_LABEL_OFFSET : 0);
-    return `<div class="text draggable"${dataIdx}${boxData} draggable="true" data-type="text" data-row="${t.row}" data-col="${t.col}" style="grid-row:${t.row}; grid-column:${drawCol} / span ${span};">
+    const drawCol = Math.max(1, t.col + (associatedBox ? BOX_LABEL_OFFSET : 0));
+    // Spaces in front move the label: a whole column each in an 'only' window, else their own width
+    const label = model.look === 'only' ? t.content.trimStart() : t.content;
+    const indent = t.content.length - label.length;
+    return `<div class="text draggable"${dataIdx}${boxData}${labelWidthAttr(label, model.fonts.text)} draggable="true" data-type="text" data-row="${t.row}" data-col="${t.col}" style="grid-row:${t.row}; grid-column:${drawCol} / span ${span};${indent ? ` padding-left:calc(${indent} * var(--col-w));` : ''}">
       <div class="insertion-point" title="Insertion Point"></div>
       <div class="delete-button" title="Delete">×</div>
-      ${escapeHtml(t.content || '')}
+      ${labelHtml(label)}
     </div>`;
   });
 
@@ -2723,27 +2746,30 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const rightSegL = Math.max(0, Math.min(cspan, gs + gw));
     const parts: string[] = [];
 
+    if (b.cols > 0 && b.gapSpan == null) {
+      parts.push('<div class="hrow top"></div>');
+    }
     // Left segment on top line: allow width to apply (unset right)
-    if (leftSegW > 0) {
+    if (b.cols > 0 && leftSegW > 0) {
       parts.push(`<div class="hrow top gap-left" style="left:var(--box-l); right:auto; width: calc(${leftSegW} * var(--col-w));"></div>`);
     }
     // Right segment on top line: pin right inset, no width needed. Emitted even when the character
     // estimate fills the box, since the page re-places it from the measured label width (fitBoxGaps)
-    if (rightSegL < cspan || gw > 0) {
+    if (b.cols > 0 && b.gapSpan != null) {
       parts.push(`<div class="hrow top gap-right" style="left: calc(${rightSegL} * var(--col-w)); right: var(--box-r);"></div>`);
     }
-    parts.push('<div class="hrow bottom"></div>');
-
-    // Vertical sides
-    parts.push(`<div class="vline left"></div>`);
-    parts.push(`<div class="vline right"></div>`);
+    // Without rows only the top line is left, without columns only the left one
+    if (b.rows > 0 && b.cols > 0) parts.push('<div class="hrow bottom"></div>', '<div class="vline right"></div>');
+    if (b.rows > 0) parts.push('<div class="vline left"></div>');
 
     // A box belonging to an indexed text gets stretch handles (its size lives in that text's #[rows,cols]*)
     const owner = model.texts.find(t => t.row === b.row && t.col === b.col && t.index != null);
     const stretch = owner ? ` data-text-idx="${owner.index}"` : '';
-    const handles = owner ? boxResizeHandles() : '';
+    const handles = owner && b.rows > 0 && b.cols > 0 ? boxResizeHandles() : '';
+    // Column 0 is the margin left of the first column
+    const outside = b.col < 1 ? ` margin-left:calc(${b.col - 1} * var(--col-w)); width:calc(${cspan} * var(--col-w));` : '';
 
-    return `<div class="box${owner ? ' stretchable' : ''}"${stretch} data-row="${b.row}" data-col="${b.col}" style="grid-row:${b.row} / span ${rspan}; grid-column:${b.col} / span ${cspan};">${parts.join('')}${handles}</div>`;
+    return `<div class="box${owner ? ' stretchable' : ''}"${stretch} data-row="${b.row}" data-col="${b.col}" style="grid-row:${b.row} / span ${rspan}; grid-column:${Math.max(1, b.col)} / span ${b.col < 1 ? Math.max(1, cspan + b.col - 1) : cspan};${outside}">${parts.join('')}${handles}</div>`;
   });
 
   const hiddenFields = model.fields.filter(f => isHiddenField(f) && !isColumn(f));
@@ -2752,7 +2778,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const { dropdown, extraCols, rows, noFrame, required, listOnly } = f.shape;
     const control = rows > 1
       ? `<textarea rows="1" ${f.locked ? 'disabled' : ''} placeholder="${escapeHtml(prettyName(f.name))}"></textarea>`
-      : f.values.length > 0
+      : dropdown && f.values.length > 0
       ? `<select ${f.locked ? 'disabled' : ''}>
           <option value="" disabled selected>${escapeHtml(prettyName(f.name))}</option>
           ${expandDropdownValues(f.values).map(o => `<option${o.kind ? ` class="fv-${o.kind}"` : ''}${o.title ? ` title="${escapeAttr(o.title)}"` : ''}>${escapeHtml(o.label)}</option>`).join('')}
@@ -2778,8 +2804,9 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
   const regularButtons = (model.pushbuttons || []).filter(pb => !pb.isBottomBar);
   const bottomBarButtons = (model.pushbuttons || []).filter(pb => pb.isBottomBar);
   
-  // VXUI leaves out a button without a label; here it stays, faint, so it can be selected
-  const unlabeled = (pb: FrmPushButton) => !pb.label && model.look !== 'only' ? ' not-drawn' : '';
+  // A button Vertex leaves out stays here, faint, so it can be selected
+  const notDrawnClass = (pb: FrmPushButton) => pb.notDrawn ? ' not-drawn' : '';
+  const notDrawnTitle = (pb: FrmPushButton) => pb.notDrawn ? ` title="${escapeAttr(`Not drawn by Vertex: ${pb.notDrawn}`)}"` : '';
   const push = regularButtons.map(pb => {
     const dataIdx = pb.index != null ? ` data-push-idx="${pb.index}" data-pb-idx="${pb.index}"` : ' data-unindexed="1"';
     const dataKind = ` data-pb-kind="${pb.kind}"`;
@@ -2787,7 +2814,8 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const dataValue = pb.value != null ? ` data-pb-value="${escapeAttr(pb.value)}"` : '';
     const dataProgram = pb.program ? ` data-pb-program="${escapeAttr(pb.program)}"` : '';
     const dataAction = pb.action ? ` data-pb-action="${pb.action}"` : '';
-    const attrs = `${dataIdx}${dataKind}${dataName}${dataValue}${dataProgram}${dataAction}`;
+    const attrs = `${dataIdx}${dataKind}${dataName}${dataValue}${dataProgram}${dataAction}${labelWidthAttr(pb.label, model.fonts.field)}`;
+    const btnWidth = model.fonts.field === 'sans' ? ` style="width:calc(${buttonWidth(model.look, pb.label)} * var(--u));"` : '';
     const span = (() => {
       const len = (pb.label?.length ?? 0);
       if (pb.kind === 'select') return Math.max(4, len + 4);
@@ -2796,14 +2824,14 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     if (pb.kind === 'radio') {
       const nm = pb.name ? ` name="${escapeAttr(pb.name)}"` : '';
       const valueAttr = pb.value != null ? ` value="${escapeAttr(pb.value)}"` : '';
-      return `<div class="push radio draggable"${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n        <div class="insertion-point" title="Insertion Point"></div>\n        <div class="delete-button" title="Delete">×</div>\n        <input type="radio"${nm}${valueAttr} />\n        <span class="label">${escapeHtml(pb.label)}</span>\n      </div>`;
+      return `<div class="push radio draggable${notDrawnClass(pb)}"${notDrawnTitle(pb)}${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n        <div class="insertion-point" title="Insertion Point"></div>\n        <div class="delete-button" title="Delete">×</div>\n        <input type="radio"${nm}${valueAttr} />\n        <span class="label">${labelHtml(pb.label)}</span>\n      </div>`;
     } else if (pb.kind === 'checkbox') {
       const nm = pb.name ? ` name="${escapeAttr(pb.name)}"` : '';
       const valueAttr = pb.value != null ? ` value="${escapeAttr(pb.value)}"` : '';
-      return `<div class="push checkbox draggable"${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n        <div class="insertion-point" title="Insertion Point"></div>\n        <div class="delete-button" title="Delete">×</div>\n        <input type="checkbox"${nm}${valueAttr} />\n        <span class="label">${escapeHtml(pb.label)}</span>\n      </div>`;
+      return `<div class="push checkbox draggable${notDrawnClass(pb)}"${notDrawnTitle(pb)}${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n        <div class="insertion-point" title="Insertion Point"></div>\n        <div class="delete-button" title="Delete">×</div>\n        <input type="checkbox"${nm}${valueAttr} />\n        <span class="label">${labelHtml(pb.label)}</span>\n      </div>`;
     }
     // select button
-    return `<div class="push select draggable${unlabeled(pb)}"${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n      <div class="insertion-point" title="Insertion Point"></div>\n      <div class="delete-button" title="Delete">×</div>\n      <button class="btn">${escapeHtml(pb.label)}</button>\n    </div>`;
+    return `<div class="push select draggable${notDrawnClass(pb)}"${notDrawnTitle(pb)}${attrs} draggable="true" data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}" style="grid-row:${pb.row}; grid-column:${pb.col} / span ${span};">\n      <div class="insertion-point" title="Insertion Point"></div>\n      <div class="delete-button" title="Delete">×</div>\n      <button class="btn"${btnWidth}>${labelHtml(pb.label)}</button>\n    </div>`;
   });
   
   // Render bottom bar buttons
@@ -2824,14 +2852,14 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       const valueAttr = pb.value != null ? ` value="${escapeAttr(pb.value)}"` : '';
       return `<div class="bottom-bar-button radio"${attrs}${dataBottomBarRow} data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}">
         <input type="radio"${nm}${valueAttr} />
-        <span class="label">${escapeHtml(pb.label)}</span>
+        <span class="label">${labelHtml(pb.label)}</span>
       </div>`;
     } else if (pb.kind === 'checkbox') {
       const nm = pb.name ? ` name="${escapeAttr(pb.name)}"` : '';
       const valueAttr = pb.value != null ? ` value="${escapeAttr(pb.value)}"` : '';
       return `<div class="bottom-bar-button checkbox"${attrs}${dataBottomBarRow} data-type="pushbutton" data-row="${pb.row}" data-col="${pb.col}">
         <input type="checkbox"${nm}${valueAttr} />
-        <span class="label">${escapeHtml(pb.label)}</span>
+        <span class="label">${labelHtml(pb.label)}</span>
       </div>`;
     }
     // select button
@@ -2987,7 +3015,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       <div class="content${model.backgrounds.length ? ' has-backgrounds' : ''}">
         <div class="bg-layer">${backgroundsHtml}</div>
         <div class="main-container">
-          <div class="form-area font-${fonts.text} button-font-${fonts.field}${model.tabs?.length ? ' with-tabs' : ''}${model.optionButtons.length ? ' with-options' : ''}${model.listviews.length ? ' with-table' : ''}${chrome.bottomButtons ? '' : ' no-bottom-bar'}">
+          <div class="form-area font-${fonts.text} button-font-${fonts.field}${model.tabs?.length ? ' with-tabs' : ''}${model.optionButtons.length ? ' with-options' : ''}${model.listviews.length ? ' with-table' : ''}${[...model.images, ...model.previews].some(p => (p.mode & 3) === 0) ? ' with-plain-picture' : ''}${chrome.bottomButtons ? '' : ' no-bottom-bar'}${model.portRows ? '' : ' auto-height'}"${model.portRows ? '' : ` style="--end:${model.endRoom}"`}>
             ${chrome.menu ? '<div class="form-menu"><span>File</span><span>Edit</span><span>Links</span><span>Show</span></div>' : ''}
             ${model.tabs && model.tabs.length ? `
             <div class="tabs" id="tabs">
