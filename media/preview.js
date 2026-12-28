@@ -297,15 +297,7 @@ window.__frmMain = function(D) {
   // Acquired once by the bootstrap above; this function runs again on every in-place update
   vscodeApi = window.__frmVscodeApi || undefined;
   var root = document.documentElement;
-  var basePx = 11; // default matches CSS
-  try {
-    var fs = getComputedStyle(root).getPropertyValue('--frm-font-size').trim();
-    // Never matches a size like "11px" (it was written as [\d.] inside a template string, which dropped the
-    // backslash), so basePx stays 11. Keep it that way: this runs again after every update, when
-    // --frm-font-size already holds the zoomed size, so reading it would compound the zoom.
-    var m = fs.match(/([d.]+)/);
-    if (m) basePx = parseFloat(m[1]);
-  } catch { /* ignore */ }
+  var basePx = 11; // --frm-font-size at 100%; every size in the form is a multiple of it (--u in the CSS)
   var currentZoom = 1;
   var currentGridOn = true;
   var ZOOM_MIN = 0.5;
@@ -317,39 +309,6 @@ window.__frmMain = function(D) {
   // Writing a variable on the root, even the same value, makes the browser restyle the whole page
   function setRootVar(name, value) {
     if (root.style.getPropertyValue(name) !== value) root.style.setProperty(name, value);
-  }
-
-  function setColWidth(){
-    try {
-      var size = root.style.getPropertyValue('--frm-font-size') || getComputedStyle(root).getPropertyValue('--frm-font-size').trim() || '14px';
-      // The width only depends on the font size and the screen's scale; measuring it lays out the whole page
-      var key = size + '@' + window.devicePixelRatio;
-      var known = window.__frmColWidth;
-      if (known && known.key === key) {
-        setRootVar('--col-w', known.width);
-        scheduleFitTextSpans();
-        return;
-      }
-      var probe = document.createElement('span');
-      probe.textContent = 'A';
-      probe.style.position = 'absolute';
-      probe.style.visibility = 'hidden';
-      probe.style.whiteSpace = 'nowrap';
-      probe.style.fontFamily = "Times New Roman, Times, serif";
-      probe.style.fontSize = size;
-      document.body.appendChild(probe);
-      var w = probe.getBoundingClientRect().width || 8;
-      w = w - 1;
-      probe.remove();
-      setRootVar('--col-w', w + 'px');
-      window.__frmColWidth = { key: key, width: w + 'px' };
-    } catch { /* ignore */ }
-    scheduleFitTextSpans();
-  }
-
-  var colWidthFrame = 0;
-  function scheduleColWidth() {
-    if (!colWidthFrame) colWidthFrame = requestAnimationFrame(onCurrentPage(function() { colWidthFrame = 0; setColWidth(); }));
   }
 
   // Each text's and push button's grid span = its rendered width in whole columns (min 1), so drop outlines
@@ -434,7 +393,7 @@ window.__frmMain = function(D) {
     if (lbl) lbl.textContent = Math.round(currentZoom * 100) + '%';
     var zr = document.getElementById('zoomRange');
     if (zr && zr.tagName === 'INPUT') zr.value = String(currentZoom);
-    setColWidth();
+    scheduleFitTextSpans();
     if (!silent && vscodeApi && vscodeApi.postMessage) {
       vscodeApi.postMessage({ command: 'setZoom', zoom: currentZoom });
     }
@@ -468,7 +427,8 @@ window.__frmMain = function(D) {
   function fitZoomToWindow() {
     if (zoomGestureBlocked()) return;
     var win = document.querySelector('.window');
-    var grid = document.querySelector('.grid-frame') || document.querySelector('.grid');
+    // The whole form window: its frame and buttons scale with the zoom too
+    var grid = document.querySelector('.form-area') || document.querySelector('.grid');
     if (!win || !grid) return;
     var bodyStyle = getComputedStyle(document.body);
     var wr = win.getBoundingClientRect();
@@ -538,14 +498,13 @@ window.__frmMain = function(D) {
   // Measure again once the page's fonts are in; later runs of this script have them already
   function fontsLoaded() {
     window.__frmFontsLoaded = true;
-    window.__frmColWidth = null;
-    setColWidth();
+    scheduleFitTextSpans();
   }
   if (!window.__frmFontsLoaded) {
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fontsLoaded);
     else window.addEventListener('load', fontsLoaded);
   }
-  window.addEventListener('resize', scheduleColWidth);
+  window.addEventListener('resize', scheduleFitTextSpans);
 
   // Wire up zoom UI
   try {
@@ -602,9 +561,14 @@ window.__frmMain = function(D) {
   var tabImages = D.tabImages;
   var tabBackgrounds = D.tabBackgrounds;
   var tabPreviews = D.tabPreviews;
-  // A preview on no tab's list is shown on all of them
-  function previewOnTabs(idx) {
-    return tabs.some(function(t) { return (tabPreviews[t.id] || []).map(Number).indexOf(idx) >= 0; });
+  // Lists per tab of the elements assigned to it, by element type
+  var tabLists = { text: tabTexts, field: tabFields, pushbutton: tabPushButtons, image: tabImages, preview: tabPreviews };
+  function onTabList(type, tabId, idx) {
+    return (tabLists[type][tabId] || []).map(Number).indexOf(idx) >= 0;
+  }
+  // An element on no tab's list is shown on all of them, as in Vertex
+  function onSomeTab(type, idx) {
+    return tabs.some(function(t) { return onTabList(type, t.id, idx); });
   }
   // Tabs whose list names a background
   function backgroundTabs(idx) {
@@ -689,55 +653,20 @@ window.__frmMain = function(D) {
         var on = backgroundTabs(idx);
         el.classList.toggle('hidden', on.length > 0 && on.indexOf(Number(tabId)) < 0);
       });
-      var textSet = new Set((tabTexts[tabId] || []).map(Number));
-      var fieldSet = new Set((tabFields[tabId] || []).map(Number));
-      var pushButtonSet = new Set((tabPushButtons[tabId] || []).map(Number));
-      var imageSet = new Set((tabImages[tabId] || []).map(Number));
       // Toggle active class on tabs
       document.querySelectorAll('.tab').forEach(function(tb){
         tb.classList.toggle('active', String(tb.getAttribute('data-tab-id')) === String(tabId));
       });
-      // Show/hide texts
-      document.querySelectorAll('.grid .text').forEach(function(el){
-        var idxAttr = el.getAttribute('data-text-idx');
-        if (!tabs.length) { el.classList.remove('hidden'); return; }
-        if (!idxAttr) { el.classList.remove('hidden'); return; }
-        var idx = Number(idxAttr);
-        if (textSet.has(idx)) el.classList.remove('hidden');
-        else el.classList.add('hidden');
-      });
-      // Show/hide fields
-      document.querySelectorAll('.grid .field').forEach(function(el){
-        var idxAttr = el.getAttribute('data-field-idx');
-        if (!tabs.length) { el.classList.remove('hidden'); return; }
-        if (!idxAttr) { el.classList.remove('hidden'); return; }
-        var idx = Number(idxAttr);
-        if (fieldSet.has(idx)) el.classList.remove('hidden');
-        else el.classList.add('hidden');
-      });
-      // Show/hide pushbuttons
-      document.querySelectorAll('.grid .push').forEach(function(el){
-        var idxAttr = el.getAttribute('data-push-idx');
-        if (!tabs.length) { el.classList.remove('hidden'); return; }
-        if (!idxAttr) { el.classList.remove('hidden'); return; }
-        var idx = Number(idxAttr);
-        if (pushButtonSet.has(idx)) el.classList.remove('hidden');
-        else el.classList.add('hidden');
-      });
-      // Show/hide images
-      document.querySelectorAll('.grid .image').forEach(function(el){
-        var idxAttr = el.getAttribute('data-image-idx');
-        if (!tabs.length) { el.classList.remove('hidden'); return; }
-        if (!idxAttr) { el.classList.remove('hidden'); return; }
-        var idx = Number(idxAttr);
-        if (imageSet.has(idx)) el.classList.remove('hidden');
-        else el.classList.add('hidden');
-      });
-      // Show/hide previews
-      var previewSet = new Set((tabPreviews[tabId] || []).map(Number));
-      document.querySelectorAll('.grid .preview').forEach(function(el){
-        var idx = Number(el.getAttribute('data-preview-idx') || NaN);
-        el.classList.toggle('hidden', previewOnTabs(idx) && !previewSet.has(idx));
+      [['text', '.text', 'data-text-idx'], ['field', '.field', 'data-field-idx'], ['pushbutton', '.push', 'data-push-idx'],
+        ['image', '.image', 'data-image-idx'], ['preview', '.preview', 'data-preview-idx']].forEach(function(kind) {
+        // Gathered once: a form can hold hundreds of elements
+        var assigned = new Set();
+        tabs.forEach(function(t) { (tabLists[kind[0]][t.id] || []).forEach(function(i) { assigned.add(Number(i)); }); });
+        var here = new Set((tabLists[kind[0]][tabId] || []).map(Number));
+        document.querySelectorAll('.grid ' + kind[1]).forEach(function(el) {
+          var idx = Number(el.getAttribute(kind[2]) || NaN);
+          el.classList.toggle('hidden', assigned.has(idx) && !here.has(idx));
+        });
       });
     } catch { /* ignore */ }
   }
@@ -759,17 +688,13 @@ window.__frmMain = function(D) {
   // Tabs an element is shown on; null when it doesn't depend on the tab
   function tabsOfElement(el) {
     var type = el.getAttribute('data-type');
-    var lists = { text: tabTexts, field: tabFields, pushbutton: tabPushButtons, image: tabImages }[type];
     var index = elementIndexOf(el);
     if (type === 'listview') {
       var on = (el.getAttribute('data-listview-tabs') || 'all').split(' ');
       return !tabs.length || on[0] === 'all' ? null : on.map(Number);
     }
-    if (type === 'preview' && index !== null && previewOnTabs(index)) lists = tabPreviews;
-    if (!tabs.length || !lists || index === null) return null;
-    return tabs.filter(function(t) {
-      return (lists[t.id] || []).map(Number).indexOf(index) >= 0;
-    }).map(function(t) { return t.id; });
+    if (!tabs.length || !tabLists[type] || index === null || !onSomeTab(type, index)) return null;
+    return tabs.filter(function(t) { return onTabList(type, t.id, index); }).map(function(t) { return t.id; });
   }
   if (tabs.length) {
     var firstId = tabs[0].id;
@@ -878,7 +803,8 @@ window.__frmMain = function(D) {
     // Texts toggle their box from here
     var boxItem = document.getElementById('toggleBoxMenuItem');
     if (boxItem) {
-      var isText = !group && elementType === 'text' && isFinite(elementIndex);
+      // An 'only' window has no boxes
+      var isText = !group && elementType === 'text' && isFinite(elementIndex) && !document.querySelector('.window.look-only');
       boxItem.classList.toggle('hidden', !isText);
       if (isText) boxItem.textContent = element && element.hasAttribute('data-box-rows') ? 'Remove Box' : 'Add Box';
     }
@@ -908,7 +834,7 @@ window.__frmMain = function(D) {
   }
 
   // Cell size measured from the rendered grid. The CSS variables can't be parsed for this:
-  // --row-h is "calc(2ch + 16px)" and depends on the zoomed font size.
+  // they are calc() expressions of the zoomed font size.
   function getGridMetrics() {
     var grid = document.querySelector('.grid');
     if (!grid) return null;
@@ -1626,13 +1552,7 @@ window.__frmMain = function(D) {
 
   // ---- Images ---------------------------------------------------------------------------------------
   function imageCells(width, height, row, col) {
-    var probe = document.createElement('div');
-    probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;line-height:1;font:' + basePx + 'px "Times New Roman",Times,serif';
-    probe.innerHTML = '<span>A</span><div style="height:var(--row-h)"></div>';
-    document.body.appendChild(probe);
-    var colW = Math.max(1, probe.firstChild.getBoundingClientRect().width - 1);
-    var rowH = Math.max(1, probe.lastChild.getBoundingClientRect().height);
-    probe.remove();
+    var colW = 7, rowH = 22; // a cell at 100% (--col-w, --row-h)
     var maxRows = Math.max(1, gridRows - row + 1), maxCols = Math.max(1, gridCols - col + 1);
     var scale = Math.min(1, maxCols * colW / width, maxRows * rowH / height);
     return {
@@ -3081,7 +3001,7 @@ window.__frmMain = function(D) {
   var tabOrderMode = false;
   var tabOrderSequence = [];
   
-  var TAB_ORDER_CONTROLS = '.field input, .field select, .push input, .push button, .bottom-bar-button input, .bottom-bar-button button';
+  var TAB_ORDER_CONTROLS = '.field input, .field select, .field textarea, .push input, .push button, .bottom-bar-button input, .bottom-bar-button button';
 
   function enterTabOrderMode() {
     tabOrderMode = true;
@@ -3331,10 +3251,11 @@ window.__frmMain = function(D) {
       if (ends.row > maxRow) maxRow = ends.row;
       if (ends.col > maxCol) maxCol = ends.col;
     });
-    var area = document.querySelector('.form-area');
+    var area = document.getElementById('gridFrame');
     if (area) {
-      area.style.paddingRight = maxCol > cols ? 'calc(' + (maxCol - cols) + ' * (var(--col-w) + var(--col-gap)))' : '';
-      area.style.paddingBottom = maxRow > rows ? 'calc(' + (maxRow - rows) + ' * (var(--row-h) + var(--row-gap)))' : '';
+      area.classList.toggle('has-overflow', maxCol > cols || maxRow > rows);
+      area.style.marginRight = maxCol > cols ? 'calc(' + (maxCol - cols) + ' * (var(--col-w) + var(--col-gap)))' : '';
+      area.style.marginBottom = maxRow > rows ? 'calc(' + (maxRow - rows) + ' * (var(--row-h) + var(--row-gap)))' : '';
     }
   }
 
@@ -3548,7 +3469,7 @@ window.__frmMain = function(D) {
     var type = el.getAttribute('data-type');
     el.setAttribute('data-row', b.row);
     el.setAttribute('data-col', b.col);
-    el.style.gridRow = type === 'field' ? String(b.row) : b.row + ' / span ' + b.rows;
+    el.style.gridRow = type === 'field' && b.rows === 1 ? String(b.row) : b.row + ' / span ' + b.rows;
     el.style.gridColumn = b.col + ' / span ' + b.cols;
     if (type === 'field') el.setAttribute('data-field-len', String(b.cols - fieldExtra(el)));
     if (type === 'preview') {

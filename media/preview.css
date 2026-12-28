@@ -7,7 +7,8 @@
 .unindexed-strip button { padding: 3px 10px; border: 0; border-radius: 2px; cursor: pointer; font: inherit;
   background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
 .unindexed-strip button:hover { background: var(--vscode-button-hoverBackground); }
-:root { --col-w: 1ch; --row-h: calc(2ch + 16px); --frm-font-size: 11px; --row-gap: 0px; --col-gap: 0px; --gridline-alpha: 0; }
+/* --u: one pixel of the native window, zoomed. A cell is 7 x 22 of them in every window style. */
+:root { --frm-font-size: 11px; --u: calc(var(--frm-font-size) / 11); --col-w: calc(7 * var(--u)); --row-h: calc(22 * var(--u)); --box-l: calc(2 * var(--u)); --box-r: calc(-2 * var(--u)); --row-gap: 0px; --col-gap: 0px; --gridline-alpha: 0; }
 body { font-family: 'Times New Roman', Times, serif; padding: 12px; color: rgba(0, 0, 0, 1); }
 /* Window chrome */
 .window {
@@ -80,10 +81,6 @@ body { font-family: 'Times New Roman', Times, serif; padding: 12px; color: rgba(
 
 .content { padding: 12px; }
 
-  /* Tabs */
-  .tabs { display: flex; gap: 2px; padding: 0 0 8px 0; border-bottom: 1px solid var(--vscode-editorWidget-border); margin-bottom: 8px; }
-  .tab { padding: 4px 8px; border: 1px solid var(--vscode-editorWidget-border); border-bottom: 0; background: rgba(240,240,240,1); cursor: pointer; font-size: 12px; }
-  .tab.active { background: rgba(243,243,243,1); box-shadow: inset 0 -2px 0 rgba(240,240,240,1); font-weight: 600; }
   .hidden { display: none !important; }
 
 .grid {
@@ -94,8 +91,8 @@ body { font-family: 'Times New Roman', Times, serif; padding: 12px; color: rgba(
   row-gap: var(--row-gap);
   column-gap: var(--col-gap);
   position: relative;
-  font-family: 'Times New Roman', Times, serif;
-  font-size: var(--frm-font-size);
+  font-family: var(--form-font);
+  font-size: var(--form-font-size);
   line-height: 1;
 }
 /* Gridlines */
@@ -119,7 +116,6 @@ body { font-family: 'Times New Roman', Times, serif; padding: 12px; color: rgba(
       transparent var(--row-h),
       transparent calc(var(--row-h) + var(--row-gap))
     );
-  border: 1px solid var(--vscode-editorWidget-border);
 }
 /* Window resize (port_size) */
 .grid-frame { position: relative; width: fit-content; }
@@ -170,17 +166,17 @@ body.tab-order-active .el-resize { display: none !important; }
 .box-resize { position: absolute; z-index: 12; touch-action: none; display: none; }
 .box.stretchable:hover > .box-resize, .box.owner-hover > .box-resize, .box.owner-selected > .box-resize, .box.box-resizing > .box-resize { display: block; }
 body.tab-order-active .box-resize { display: none !important; }
-.box-resize.n, .box-resize.s { left: calc(var(--col-w) / 2); right: calc(var(--col-w) / 2); height: 6px; cursor: ns-resize; }
+.box-resize.n, .box-resize.s { left: calc(var(--box-l)); right: calc(var(--box-r)); height: 6px; cursor: ns-resize; }
 .box-resize.n { top: calc(var(--row-h) / 2 - 3px); }
 .box-resize.s { top: calc(100% - var(--row-h) / 2 - 3px); }
 .box-resize.e, .box-resize.w { top: calc(var(--row-h) / 2); bottom: calc(var(--row-h) / 2); width: 6px; cursor: ew-resize; }
-.box-resize.w { left: calc(var(--col-w) / 2 - 3px); }
-.box-resize.e { right: calc(var(--col-w) / 2 - 3px); }
+.box-resize.w { left: calc(var(--box-l) - 3px); }
+.box-resize.e { right: calc(var(--box-r) - 3px); }
 .box-resize.ne, .box-resize.nw, .box-resize.se, .box-resize.sw { width: 9px; height: 9px; z-index: 13; }
 .box-resize.nw, .box-resize.ne { top: calc(var(--row-h) / 2 - 4px); }
 .box-resize.sw, .box-resize.se { top: calc(100% - var(--row-h) / 2 - 4px); }
-.box-resize.nw, .box-resize.sw { left: calc(var(--col-w) / 2 - 4px); }
-.box-resize.ne, .box-resize.se { right: calc(var(--col-w) / 2 - 4px); }
+.box-resize.nw, .box-resize.sw { left: calc(var(--box-l) - 4px); }
+.box-resize.ne, .box-resize.se { right: calc(var(--box-r) - 4px); }
 .box-resize.nw, .box-resize.se { cursor: nwse-resize; }
 .box-resize.ne, .box-resize.sw { cursor: nesw-resize; }
 .box-resize:hover, .box-resize.active { background: rgba(0, 120, 212, .35); border-radius: 2px; }
@@ -199,12 +195,12 @@ body.tab-order-active .box-resize { display: none !important; }
 .field > .delete-button, .image > .delete-button, .preview > .delete-button { top: -17px; right: -6px; z-index: 14; }
   /* Boxes */
   .box { position: relative; border: 0; background: transparent; box-sizing: border-box; z-index: 0; }
-  .box .hrow { position: absolute; height: 0; border-top: 1px solid var(--vscode-editorWidget-border); }
+  .box .hrow { position: absolute; height: 0; box-shadow: 0 1px #fff; border-top: 1px solid #a0a0a0; }
   .box .hrow.top { top: calc(var(--row-h) / 2); }
-  .box .hrow.bottom { top: calc(100% - var(--row-h) / 2); }
-  .box .vline { position: absolute; width: 0; border-left: 1px solid var(--vscode-editorWidget-border); top: calc(1em + 3px); bottom: calc(1em + 2px); }
-  .box .vline.left { left: calc(var(--col-w) / 2); }
-  .box .vline.right { right: calc(var(--col-w) / 2); }
+  .box .hrow.bottom { left: var(--box-l); right: var(--box-r); top: calc(100% - var(--row-h) / 2); }
+  .box .vline { position: absolute; width: 0; box-shadow: 1px 0 #fff; border-left: 1px solid #a0a0a0; top: calc(var(--row-h) / 2); bottom: calc(var(--row-h) / 2); }
+  .box .vline.left { left: calc(var(--box-l)); }
+  .box .vline.right { right: calc(var(--box-r)); }
 /* Ensure content layers above boxes */
 .grid > .text, .grid > .field, .grid > .push, .grid > .image, .grid > .preview { position: relative; z-index: 1; }
 
@@ -237,89 +233,108 @@ body.marquee-selecting { user-select: none; }
 .text { align-self: center; white-space: nowrap; padding: 0; font-family: inherit; font-size: inherit; line-height: 1em; height: 1em; }
 /* Text hugs its rendered width; fitTextSpans() sizes the grid span to match */
 .grid > .text { justify-self: start; width: max-content; min-width: var(--col-w); }
-/* Fields hug the input vertically so hover/selection rings follow the control, not the grid cell */
-.field { display: flex; align-items: center; padding: 0; align-self: center; height: calc(1em + 2px); }
-.field select, .field input {
-  width: 100%; padding: 0; margin: 0; border: 0; outline: 1px solid var(--vscode-input-border);
-  background: rgba(255, 255, 255, 1); color: rgba(0,0,0,1);
-  box-sizing: content-box; font-family: inherit; font-size: inherit; line-height: 1em; height: calc(1em + 2px);
+/* ---- Window styles: sizes and colours measured in Vertex BD with the forms in test/native/ ---- */
+.form-area {
+  flex: none; background: rgba(240, 240, 240, 1); outline: 1px solid rgba(104, 104, 104, .45); color: #000;
+  --ui-font: 'Microsoft Sans Serif', Arial, sans-serif; --form-font: var(--ui-font); --form-font-size: calc(11 * var(--u));
+  font-family: var(--ui-font); font-size: calc(11 * var(--u)); line-height: 1;
+}
+.has-backgrounds .form-area { background: transparent; }
+.look-only .form-area { --form-font: 'Courier New', Courier, monospace; --form-font-size: calc(11.667 * var(--u)); }
+.look-vx .form-area { padding: calc(10 * var(--u)) calc(9 * var(--u)) calc(9 * var(--u)) calc(10 * var(--u)); }
+
+.form-menu { display: flex; gap: calc(14 * var(--u)); padding: 0 calc(7 * var(--u)); height: calc(20 * var(--u)); align-items: center;
+  background: #fff; border-bottom: 1px solid #dcdcdc; font: calc(12 * var(--u)) 'Segoe UI', sans-serif; user-select: none; }
+
+/* The frame around the cells. The grid ends some way before it, as in Vertex */
+.look-vx .form-panel { border: 1px solid #a0a0a0; box-shadow: inset 1px 1px #fff, 1px 1px #fff; }
+.look-vx .grid-frame { margin: calc(9 * var(--u)) calc(5 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)); }
+.look-only .grid-frame { padding: 0 calc(16 * var(--u)) calc(32 * var(--u)) 0; }
+.look-only .form-area.with-tabs { padding: calc(6 * var(--u)) calc(8 * var(--u)) calc(9 * var(--u)) calc(6 * var(--u)); }
+.look-only .with-tabs .form-menu { margin: calc(-6 * var(--u)) calc(-8 * var(--u)) calc(6 * var(--u)) calc(-6 * var(--u)); }
+.look-only .with-tabs .form-panel { border: calc(3 * var(--u)) solid #f9f9f9; outline: 1px solid #e5e5e5; }
+/* Only drawn when something reaches outside port_size: otherwise the window's own frame shows where it ends */
+.has-overflow > .grid { outline: 1px dashed rgba(104, 104, 104, .6); }
+
+.tabs { display: flex; align-items: flex-end; }
+.tab { box-sizing: border-box; display: flex; align-items: center; cursor: pointer; white-space: nowrap; height: calc(18 * var(--u)); padding: 0 calc(7 * var(--u)); }
+.tab.active { height: calc(20 * var(--u)); position: relative; z-index: 1; }
+.tab.tab-empty { opacity: .45; font-style: italic; }
+.look-vx .tab { background: #f0f0f0; border-top: 1px solid #fff; border-right: 1px solid #696969; box-shadow: inset -1px 0 #a0a0a0; }
+.look-vx .tab.active { border-left: 1px solid #fff; margin-bottom: -1px; height: calc(20 * var(--u) + 1px); }
+.look-vx .with-tabs .form-panel { border-color: #fff #696969 #696969 #fff; box-shadow: inset -1px -1px #a0a0a0; }
+.look-only .tab { background: #f3f3f3; border: 1px solid #e5e5e5; border-bottom: 0; }
+.look-only .tab.active { background: #f9f9f9; }
+
+.status-bar { display: flex; height: calc(23 * var(--u)); box-sizing: border-box; border-top: 1px solid #d7d7d7; }
+.status-bar span { display: flex; align-items: center; padding-left: calc(3 * var(--u)); border-right: 1px solid #d7d7d7; flex: 1; }
+.status-bar span:first-child { flex: none; width: calc(120 * var(--u)); box-sizing: border-box; }
+
+.bottom-bar { display: flex; justify-content: space-between; gap: calc(9 * var(--u)); margin-top: calc(9 * var(--u)); min-height: calc(18 * var(--u)); }
+.look-only .form-area:not(.with-tabs) .bottom-bar { margin: 0; padding: calc(8 * var(--u)) calc(17 * var(--u)) calc(9 * var(--u)) 0; border-top: 1px solid #dcdcdc; }
+.window-buttons { display: flex; gap: calc(9 * var(--u)); margin-left: auto; }
+.look-only :is(.window-buttons, .tab-toolbar) { gap: calc(6 * var(--u)); }
+.tab-toolbar { display: flex; padding: calc(5 * var(--u)) calc(5 * var(--u)) calc(2 * var(--u)); border-bottom: 1px solid #dcdcdc; }
+.window-btn { box-sizing: border-box; width: calc(81 * var(--u)); height: calc(18 * var(--u)); display: flex; align-items: center; justify-content: center;
+  background: #fdfdfd; border: 1px solid #d0d0d0; border-bottom-color: #bababa; border-radius: calc(3 * var(--u)); white-space: nowrap; user-select: none; }
+.look-only .window-btn { width: calc(74 * var(--u)); }
+.look-only .form-area:not(.with-tabs) .window-btn { font-family: var(--form-font); font-size: var(--form-font-size); }
+.look-vx .window-btn.ok, .look-only .with-tabs .window-buttons .ok { border-color: #0078d4; }
+.window-btn.save { color: #a0a0a0; background: #f9f9f9; border-color: #e9e9e9; }
+/* The form's own buttons (row 100) sit at a column of the bar, so they can cover each other: hovering brings one up */
+.form-buttons:empty { display: none; }
+.form-buttons { position: relative; flex: none; height: calc(18 * var(--u)); }
+.bottom-bar-button { position: absolute; top: 0; display: inline-flex; align-items: center; gap: calc(3 * var(--u)); height: calc(18 * var(--u)); white-space: nowrap; }
+.bottom-bar-button:hover, .bottom-bar-button.code-highlight, .bottom-bar-button.trigger-highlight { z-index: 1; }
+
+/* Fields */
+.field { display: flex; align-items: center; padding: 0; align-self: center; height: calc(19 * var(--u)); }
+.field.dropdown { height: var(--row-h); }
+/* Plain fields reach a little past their last cell; Courier sits lower in its row */
+.look-only .grid > .field:not(.dropdown) { margin-right: calc(-5 * var(--u)); }
+.look-only .grid > .text { margin-top: calc(3 * var(--u)); }
+.look-only .grid > .push .label { position: relative; top: calc(1.5 * var(--u)); }
+.grid > .text[data-box-rows] { margin-left: calc(-3 * var(--u)); }
+.field.multi-line { align-self: start; height: calc(100% - 3 * var(--u)); margin-top: calc(2 * var(--u)); }
+.field :is(input, select, textarea) {
+  width: 100%; height: 100%; padding: 0 calc(3 * var(--u)); margin: 0; box-sizing: border-box; outline: none; resize: none;
+  border: 1px solid #ececec; border-bottom-color: #838383; border-radius: calc(1 * var(--u));
+  background: #fff; color: #000; font-family: inherit; font-size: inherit; line-height: 1.2;
   appearance: none; -webkit-appearance: none;
 }
-/* Dropdown affordance */
-.field select { padding-right: 14px; }
-.field.dropdown { position: relative; }
+.field textarea { overflow-y: scroll; padding-top: calc(3 * var(--u)); }
+.field.dropdown :is(input, select) { border-color: #8d8d8d; padding-right: calc(16 * var(--u)); }
 .field select option.fv-missing, .field select option.fv-database { font-style: italic; color: rgba(0,0,0,0.5); }
 .field.dropdown::after {
-  content: "▾"; /* down arrow */
-  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
-  line-height: 1; font-size: 15px; color: rgba(0,0,0,0.9);
+  content: ""; position: absolute; right: calc(6 * var(--u)); top: 50%; width: calc(4 * var(--u)); height: calc(4 * var(--u));
+  border: solid #5f5f5f; border-width: 0 1px 1px 0; transform: translateY(-75%) rotate(45deg);
   pointer-events: none; /* do not block clicks on select */
-  opacity: 0.9;
 }
-/* Normal vs locked styles */
-.field input:disabled, .field select:disabled { 
-  background: rgba(189, 189, 189, 1); 
-  color: rgba(0,0,0,0.8);
+.field :is(input, select, textarea):disabled {
+  background: #f0f0f0; color: rgba(0,0,0,0.8); opacity: 1;
   /* Disabled controls swallow clicks and drags; let them reach the field so locked fields select like any other */
   pointer-events: none;
 }
-.field.locked { opacity: 1; }
-/* Right-aligned fields */
-.field.right-align input, .field.right-align select { text-align: right; }
-/* Center-aligned fields */
-.field.center-align input, .field.center-align select { text-align: center; }
-/* Transparent fields */
-.field.transparent input, .field.transparent select { outline: none; background: transparent; }
+.field.right-align :is(input, select, textarea) { text-align: right; }
+.field.center-align :is(input, select, textarea) { text-align: center; }
+.field.no-frame :is(input, select, textarea) { border-color: transparent; background-clip: padding-box; }
+/* Must have a value: pink. Listed values only: grey. In a dropdown the colour is inside the white control */
+.field.required :is(input, select, textarea) { background-color: #ffc0c0; }
+.field.dropdown:is(.required, .list-only) :is(input, select) { --inside: #f0f0f0;
+  background: linear-gradient(var(--inside), var(--inside)) calc(3 * var(--u)) 50% / calc(100% - 22 * var(--u)) calc(13 * var(--u)) no-repeat #fff; }
+.field.dropdown.required :is(input, select) { --inside: #ffc0c0; }
 
-/* Push buttons */
 /* Push buttons hug their content like text; fitTextSpans() sizes the grid span to match */
-.push { display: inline-flex; align-items: center; gap: 0.4em; align-self: center; height: 1em; font-family: inherit; font-size: inherit; }
+.push { display: inline-flex; align-items: center; gap: calc(3 * var(--u)); align-self: center; height: calc(13 * var(--u)); font-family: inherit; font-size: inherit; }
 .grid > .push { justify-self: start; width: max-content; min-width: var(--col-w); }
-.push .label { white-space: nowrap; line-height: 1em; }
-.push.select { height: auto; }
-.push .btn { padding: 1px 6px; background: rgba(255,255,255,1); color: rgba(0,0,0,1); border: 1px solid var(--vscode-input-border); border-radius: 4px; font-family: inherit; font-size: inherit; line-height: calc(1em); cursor: default; }
-.push input[type="radio"], .push input[type="checkbox"] { width: 1em; height: 1em; margin: 0; }
-
-/* Bottom Bar */
-.bottom-bar {
-  margin-top: 8px;
-  padding: 8px 12px;
-  background: rgba(240, 240, 240, 1);
-  border: 1px solid var(--vscode-editorWidget-border);
-  border-radius: 4px;
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
+.push .label, .bottom-bar-button .label { white-space: nowrap; line-height: 1em; }
+.push.select { height: calc(18 * var(--u)); padding-left: calc(1 * var(--u)); }
+:is(.push, .bottom-bar-button) .btn {
+  box-sizing: border-box; height: calc(18 * var(--u)); padding: 0 calc(5 * var(--u)); background: #fdfdfd; color: #000;
+  border: 1px solid #d0d0d0; border-bottom-color: #bababa; border-radius: calc(3 * var(--u));
+  font-family: inherit; font-size: inherit; line-height: 1; white-space: nowrap; cursor: default;
 }
-.bottom-bar-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: inherit;
-  font-size: inherit;
-}
-.bottom-bar-button .label {
-  white-space: nowrap;
-  line-height: 1em;
-}
-.bottom-bar-button .btn {
-  padding: 3px 12px;
-  background: rgba(255,255,255,1);
-  color: rgba(0,0,0,1);
-  border: 1px solid var(--vscode-input-border);
-  border-radius: 4px;
-  font-family: inherit;
-  font-size: inherit;
-  line-height: calc(1em + 4px);
-  cursor: default;
-}
-.bottom-bar-button input[type="radio"],
-.bottom-bar-button input[type="checkbox"] {
-  width: 1em;
-  height: 1em;
-  margin: 0;
-}
+:is(.push, .bottom-bar-button) :is(input[type="radio"], input[type="checkbox"]) { width: calc(13 * var(--u)); height: calc(13 * var(--u)); margin: 0; }
 
 /* Images */
 .image { position: relative; overflow: hidden; }

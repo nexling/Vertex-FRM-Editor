@@ -15,6 +15,7 @@ import {
 import { Background, BackgroundEdit, addBackground, findBackgrounds, imageCandidates, isTif, parseColor, validTabs } from './backgrounds';
 import { convertButtons, registerLanguageFeatures, usesMixedButtons } from './languageFeatures';
 import { EXO_FIELD, Listview, columnOrder, hasNoColumnHeaders, listviewTabs, parseFilterRow, parseListviews } from './listview';
+import { fieldNotDrawn, fieldShape, FieldShape, lookHeader, windowChrome, WindowChrome, windowLook, WindowLook } from './windowStyle';
 import { hasNoExtension, hasPreviewableForm, looksLikeVertexForm } from './formDetection';
 import { ElementProps, PROP_DEFS, PropDef, readElementProps, setElementFlag, setElementProp } from './elementProps';
 import {
@@ -153,6 +154,11 @@ function openPreview(context: vscode.ExtensionContext) {
 
 function isHiddenFieldPosition(row: number, col: number) {
   return Number(row) === 1000 || Number(col) === 1000;
+}
+
+/** Listed in the Hidden Fields panel instead of drawn on the form. */
+function isHiddenField(f: FrmField) {
+  return isHiddenFieldPosition(f.row, f.col) || f.notDrawn !== undefined;
 }
 
 const panelByDoc = new Map<string, vscode.WebviewPanel>();
@@ -728,8 +734,8 @@ function handleCopyElements(doc: vscode.TextDocument, panel: vscode.WebviewPanel
 }
 
 /** Cells an element covers, as if it were alone on a form of automatic size. */
-function statementSize(statement: string[]): { rows: number; cols: number } {
-  const text = statement.join('\n');
+function statementSize(statement: string[], look: WindowLook): { rows: number; cols: number } {
+  const text = [...lookHeader(look), ...statement].join('\n');
   const model = parseFrm(text);
   const at = [...model.texts, ...model.fields, ...model.pushbuttons, ...model.images, ...model.previews][0];
   return at ? { rows: Math.max(1, model.rows - at.row + 1), cols: Math.max(1, model.cols - at.col + 1) } : { rows: 1, cols: 1 };
@@ -742,11 +748,12 @@ function handlePasteElements(doc: vscode.TextDocument, panel: vscode.WebviewPane
   queueEdit(doc, async () => {
     const text = await vscode.env.clipboard.readText();
     const own = lastCopy && lastCopy.uri === doc.uri.toString() && lastCopy.text === text.replace(/\r\n/g, '\n') ? lastCopy : undefined;
+    const look = parseFrm(doc.getText()).look;
     const pasted = pasteStatements(doc.getText().split(/\r?\n/), text, {
       cell: msg.cell && int(msg.cell.row) && int(msg.cell.col) ? msg.cell : null,
       rows: msg.rows, cols: msg.cols,
       tabId: typeof msg.tabId === 'number' && Number.isInteger(msg.tabId) ? msg.tabId : null,
-      sameForm: !!own, restoreIndexes: !!own?.cut, sizeOf: statementSize
+      sameForm: !!own, restoreIndexes: !!own?.cut, sizeOf: s => statementSize(s, look)
     });
     if (!pasted) {
       showNotice(panel, 'No form elements on the clipboard');
@@ -1382,7 +1389,8 @@ interface FrmField {
   locked: boolean; // derived from type
   rightAlign: boolean; // 16384 flag
   centerAlign: boolean; // 32768 flag
-  transparent: boolean; // 8192 flag
+  shape: FieldShape; // how the window style draws it
+  notDrawn?: string; // why Vertex doesn't draw it, if so
   exo: boolean; // 4096 flag: outside the database; a control (not a column) in a list view
   row: number;
   col: number;
@@ -1446,6 +1454,8 @@ interface FrmModel {
   portCols?: number; // port_size cols as written in the file (0 = auto)
   winstyle?: string; // vxdbase_winstyle value (e.g., 'VXUI' or 'only')
   revision?: number; // revision value (1 or 2) affects group format
+  look: WindowLook; // how the two above make Vertex draw the form
+  chrome: WindowChrome; // menu, status bar and the window's own buttons
   texts: FrmText[];
   fields: FrmField[];
   pushbuttons: FrmPushButton[];
@@ -1648,6 +1658,7 @@ function parseFrm(src: string): FrmModel {
   // revision= 1 or 2 (affects group format and other features)
   const revisionMatch = text.match(/^\s*revision\s*=\s*(\d+)/im);
   const revision = revisionMatch ? Number(revisionMatch[1]) : undefined;
+  const look = windowLook(winstyle, revision);
 
   const texts: FrmText[] = [];
   const fields: FrmField[] = [];
@@ -1676,7 +1687,8 @@ function parseFrm(src: string): FrmModel {
       ? normalizeBraceText(raw)
       : raw; // tm[3] is already the unquoted content
     // Extract any box directives from content and collect boxes
-    const ex = extractBoxesFromContent(content, row, col);
+    // An 'only' window has no boxes: it shows the directive as text
+    const ex = look === 'only' ? null : extractBoxesFromContent(content, row, col);
     if (ex) {
       content = ex.cleaned;
       if (ex.boxes.length) boxes.push(...ex.boxes);
@@ -1737,8 +1749,8 @@ function parseFrm(src: string): FrmModel {
 
   // field= NAME type row col len ignore ["choices"...] OR field(n)= ...
   // NAME can be: plain (A-Z0-9_$), quoted ("$NAME"), angle-bracketed (<NAME>), or both ("<NAME>")
-  // The width may carry decimals (10.2) or a line count (30|3); only the whole columns count here
-  const fieldRegex = /^\s*field\s*(?:\(\s*(\d+)\s*\))?\s*=\s*"?\s*<?([$\w]+)>?\s*"?\s+([\d+]+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\.\d+|\|\d+)?\s+(\d+)?([^\n]*)/gim;
+  // The width may carry decimals (10.2) or a line count (30|3)
+  const fieldRegex = /^\s*field\s*(?:\(\s*(\d+)\s*\))?\s*=\s*"?\s*<?([$\w]+)>?\s*"?\s+([\d+]+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\.\d+|\|(\d+))?(?!\S)([^\n]*)/gim;
   let fm: RegExpExecArray | null;
   while ((fm = fieldRegex.exec(text))) {
     const idx = fm[1] != null ? Number(fm[1]) : undefined;
@@ -1760,15 +1772,22 @@ function parseFrm(src: string): FrmModel {
     const locked = typeFlags.includes(4);
     const rightAlign = typeFlags.includes(16384);
     const centerAlign = typeFlags.includes(32768);
-    const transparent = typeFlags.includes(8192);
     const row = Number(fm[4]);
     const col = Number(fm[5]);
     const len = Number(fm[6]);
-    // fm[7] is optional ignore value; fm[8] is trailing text containing optional choices
-    const tail = (fm[8] ?? '').toString();
+    // From the ignore value on, with the optional choices; a \ at the end goes on with the next line
+    let tail = fm[8] ?? '';
+    for (let at = fieldRegex.lastIndex; /\\\s*$/.test(tail) && at < text.length;) {
+      const end = text.indexOf('\n', at + 1);
+      const next = text.slice(at + 1, end < 0 ? text.length : end);
+      tail = tail.replace(/\\\s*$/, ' ') + next.trimStart();
+      at = end < 0 ? text.length : end;
+    }
     const values = Array.from(tail.matchAll(/"([^"]+)"/g)).map(x => x[1]);
     const exo = (type & EXO_FIELD) !== 0;
-    fields.push({ index: idx, name, nameFormat, type, typeExpr: normalizedTypeExpr, locked, rightAlign, centerAlign, transparent, exo, row, col, len, values });
+    const shape = fieldShape(look, { type, values, lines: fm[7] != null ? Number(fm[7]) : undefined, tail });
+    const notDrawn = fieldNotDrawn(look, type, tail);
+    fields.push({ index: idx, name, nameFormat, type, typeExpr: normalizedTypeExpr, locked, rightAlign, centerAlign, shape, notDrawn, exo, row, col, len, values });
   }
 
   // image(n)= row col rows cols mode "filename"
@@ -1912,13 +1931,13 @@ function parseFrm(src: string): FrmModel {
   const columnIndexes = new Set(listMode ? fields.filter(f => !f.exo && f.index != null).map(f => f.index!) : []);
 
   // Determine grid extents (no padding; exact fit). Use 1 as absolute minimum only if empty.
-  // Exclude bottom bar buttons (isBottomBar=true) and hidden fields (row or col 1000, shown in the side panel)
-  const gridFields = fields.filter(f => !isHiddenFieldPosition(f.row, f.col) && (!listMode || f.exo));
+  // Exclude bottom bar buttons (isBottomBar=true) and hidden fields (shown in the side panel)
+  const gridFields = fields.filter(f => !isHiddenField(f) && (!listMode || f.exo));
   const gridTexts = texts.filter(t => t.index == null || !columnIndexes.has(t.index));
   const contentMaxRow = Math.max(
     listviews.reduce((a, l) => Math.max(a, l.row + Math.max(1, l.rows) - 1), 0),
     gridTexts.reduce((a, t) => Math.max(a, t.row), 0),
-    gridFields.reduce((a, f) => Math.max(a, f.row), 0),
+    gridFields.reduce((a, f) => Math.max(a, f.row + f.shape.rows - 1), 0),
     pushbuttons.filter(p => !p.isBottomBar).reduce((a, p) => Math.max(a, p.row), 0),
     boxes.reduce((a, b) => Math.max(a, b.row + Math.max(1, b.rows) - 1), 0),
     images.reduce((a, i) => Math.max(a, i.row + Math.max(1, i.rows) - 1), 0),
@@ -1927,10 +1946,7 @@ function parseFrm(src: string): FrmModel {
   const contentMaxCol = Math.max(
     listviews.reduce((a, l) => Math.max(a, l.col + Math.max(1, l.cols) - 1), 0),
     gridTexts.reduce((a, t) => Math.max(a, t.col + Math.max(0, (t.content?.length ?? 0) - 1)), 0),
-    gridFields.reduce((a, f) => {
-      const extra = (f.values && f.values.length > 0) ? 2 : 0; // dropdowns take +2 columns
-      return Math.max(a, f.col + Math.max(1, f.len + extra) - 1);
-    }, 0),
+    gridFields.reduce((a, f) => Math.max(a, f.col + Math.max(1, f.len + f.shape.extraCols) - 1), 0),
     pushbuttons.filter(p => !p.isBottomBar).reduce((a, p) => {
       const labelLen = (p.label?.length ?? 0);
       const extra = p.kind === 'select' ? 4 : 3; // button padding vs radio/checkbox control + gap
@@ -1958,7 +1974,7 @@ function parseFrm(src: string): FrmModel {
     Object.keys(tabPreviews).forEach(k => { tabPreviews[Number(k)] = uniqueNums(tabPreviews[Number(k)]); });
   }
 
-  return { title, rows, cols, portRows: requestedRows, portCols: requestedCols, winstyle, revision, texts, fields, pushbuttons, boxes, images, backgrounds, previews,
+  return { title, rows, cols, portRows: requestedRows, portCols: requestedCols, winstyle, revision, look, chrome: windowChrome(text, look), texts, fields, pushbuttons, boxes, images, backgrounds, previews,
     listviews, filterRow: parseFilterRow(text), noColumnHeaders: hasNoColumnHeaders(text), triggers, tabOrder, tabs: sortedTabs, tabBackgrounds: sortedTabs ? tabBackgrounds : undefined, tabTexts: sortedTabs ? tabTexts : undefined, tabFields: sortedTabs ? tabFields : undefined, tabPushButtons: sortedTabs ? tabPushButtons : undefined, tabImages: sortedTabs ? tabImages : undefined, tabPreviews: sortedTabs ? tabPreviews : undefined };
 }
 
@@ -2676,20 +2692,18 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const gw = Math.max(0, Math.min(cspan - gs, (b.gapSpan ?? 0)));
     const leftSegW = Math.max(0, gs);
     const rightSegL = Math.max(0, Math.min(cspan, gs + gw));
-    const inset = 'calc(var(--col-w) / 2)';
     const parts: string[] = [];
 
     // Left segment on top line: allow width to apply (unset right)
     if (leftSegW > 0) {
-      parts.push(`<div class="hrow top gap-left" style="left:${inset}; right:auto; width: calc(${leftSegW} * var(--col-w));"></div>`);
+      parts.push(`<div class="hrow top gap-left" style="left:var(--box-l); right:auto; width: calc(${leftSegW} * var(--col-w));"></div>`);
     }
     // Right segment on top line: pin right inset, no width needed. Emitted even when the character
     // estimate fills the box, since the page re-places it from the measured label width (fitBoxGaps)
     if (rightSegL < cspan || gw > 0) {
-      parts.push(`<div class="hrow top gap-right" style="left: calc(${rightSegL} * var(--col-w)); right: ${inset};"></div>`);
+      parts.push(`<div class="hrow top gap-right" style="left: calc(${rightSegL} * var(--col-w)); right: var(--box-r);"></div>`);
     }
-    // Bottom full-width line, inset to column centers on both sides
-    parts.push(`<div class="hrow bottom" style="left:${inset}; right:${inset};"></div>`);
+    parts.push('<div class="hrow bottom"></div>');
 
     // Vertical sides
     parts.push(`<div class="vline left"></div>`);
@@ -2703,25 +2717,27 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     return `<div class="box${owner ? ' stretchable' : ''}"${stretch} data-row="${b.row}" data-col="${b.col}" style="grid-row:${b.row} / span ${rspan}; grid-column:${b.col} / span ${cspan};">${parts.join('')}${handles}</div>`;
   });
 
-  const hiddenFields = model.fields.filter(f => isHiddenFieldPosition(f.row, f.col) && !isColumn(f));
+  const hiddenFields = model.fields.filter(f => isHiddenField(f) && !isColumn(f));
 
-  const fields = model.fields.filter(f => !isHiddenFieldPosition(f.row, f.col) && !isColumn(f)).map(f => {
-    const isDropdown = f.values.length > 0;
-    const control = isDropdown
+  const fields = model.fields.filter(f => !isHiddenField(f) && !isColumn(f)).map(f => {
+    const { dropdown, extraCols, rows, noFrame, required, listOnly } = f.shape;
+    const control = rows > 1
+      ? `<textarea rows="1" ${f.locked ? 'disabled' : ''} placeholder="${escapeHtml(prettyName(f.name))}"></textarea>`
+      : f.values.length > 0
       ? `<select ${f.locked ? 'disabled' : ''}>
           <option value="" disabled selected>${escapeHtml(prettyName(f.name))}</option>
           ${expandDropdownValues(f.values).map(o => `<option${o.kind ? ` class="fv-${o.kind}"` : ''}${o.title ? ` title="${escapeAttr(o.title)}"` : ''}>${escapeHtml(o.label)}</option>`).join('')}
         </select>`
       : `<input type="text" ${f.locked ? 'disabled' : ''} placeholder="${escapeHtml(prettyName(f.name))}">`;
-    const cls = `field draggable${f.locked ? ' locked' : ''}${isDropdown ? ' dropdown' : ''}${f.rightAlign ? ' right-align' : ''}${f.centerAlign ? ' center-align' : ''}${f.transparent ? ' transparent' : ''}`;
-    const span = Math.max(1, f.len + (f.values.length > 0 ? 2 : 0));
+    const cls = `field draggable${f.locked ? ' locked' : ''}${dropdown ? ' dropdown' : ''}${f.rightAlign ? ' right-align' : ''}${f.centerAlign ? ' center-align' : ''}${noFrame ? ' no-frame' : ''}${required ? ' required' : ''}${listOnly ? ' list-only' : ''}${rows > 1 ? ' multi-line' : ''}`;
+    const span = Math.max(1, f.len + extraCols);
     // Use field index if available, otherwise use position-based index (0-based)
     const fieldIdx = f.index != null ? f.index : model.fields.indexOf(f);
     const dataIdx = ` data-field-idx="${fieldIdx}"${f.index == null ? ' data-no-index="1"' : ''}`;
     const typeExpr = (f.typeExpr ?? '').trim() || String(f.type);
     const dataValues = f.values.length > 0 ? ` data-field-values="${escapeAttr(JSON.stringify(f.values))}"` : '';
     const dataNameFormat = f.nameFormat ? ` data-field-nameformat="${escapeAttr(JSON.stringify(f.nameFormat))}"` : '';
-    return `<div class="${cls}"${dataIdx} draggable="true" data-type="field" data-row="${f.row}" data-col="${f.col}" data-field-name="${escapeAttr(f.name)}" data-field-type="${escapeAttr(typeExpr)}" data-field-len="${f.len}" data-field-extra="${isDropdown ? 2 : 0}"${dataValues}${dataNameFormat} style="grid-row:${f.row}; grid-column:${f.col} / span ${span};">
+    return `<div class="${cls}"${dataIdx} draggable="true" data-type="field" data-row="${f.row}" data-col="${f.col}" data-field-name="${escapeAttr(f.name)}" data-field-type="${escapeAttr(typeExpr)}" data-field-len="${f.len}" data-field-extra="${extraCols}"${dataValues}${dataNameFormat} style="grid-row:${f.row}${rows > 1 ? ` / span ${rows}` : ''}; grid-column:${f.col} / span ${span};">
       <div class="insertion-point" title="Insertion Point"></div>
       <div class="delete-button" title="Delete">×</div>
       ${control}
@@ -2768,7 +2784,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     const dataProgram = pb.program ? ` data-pb-program="${escapeAttr(pb.program)}"` : '';
     const dataAction = pb.action ? ` data-pb-action="${pb.action}"` : '';
     const attrs = `${dataIdx}${dataKind}${dataName}${dataValue}${dataProgram}${dataAction}`;
-    const dataBottomBarRow = pb.bottomBarRow != null ? ` data-bottombar-row="${pb.bottomBarRow}"` : '';
+    const dataBottomBarRow = pb.bottomBarRow != null ? ` data-bottombar-row="${pb.bottomBarRow}" style="left:calc(${pb.bottomBarRow} * var(--col-w));"` : '';
     
     if (pb.kind === 'radio') {
       const nm = pb.name ? ` name="${escapeAttr(pb.name)}"` : '';
@@ -2790,6 +2806,19 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       <button class="btn">${escapeHtml(pb.label)}</button>
     </div>`;
   }).join('\n') : '';
+
+  const { chrome, look } = model;
+  const defaultLabels = { ok: 'OK', cancel: 'Cancel', save: 'Save', help: 'Help' };
+  const windowButtons = (cls: string) => `<div class="${cls}">${chrome.buttons.map(b => {
+    const label = b.label === undefined ? defaultLabels[b.name] : b.label.startsWith('{') ? normalizeBraceText(b.label.slice(1, -1).trim()) : b.label.replace(/^"|"$/g, '');
+    return `<span class="window-btn ${b.name}" title="The window's own button: ${b.name}_button=, ${b.name}_label=">${escapeHtml(label)}</span>`;
+  }).join('')}</div>`;
+  const statusBar = '<div class="status-bar"><span>1/1</span><span></span></div>';
+  // Room for the form's own buttons, so the window's buttons stay beside them
+  const barCols = bottomBarButtons.reduce((a, pb) => Math.max(a, (pb.bottomBarRow ?? 0) + (pb.label?.length ?? 0) + 3), 0);
+  // A list view table can be on any tab, so only forms without one have empty tabs
+  const isEmptyTab = (id: number) => !listMode && ![model.tabTexts, model.tabFields, model.tabPushButtons, model.tabImages, model.tabPreviews, model.tabBackgrounds]
+    .some(lists => (lists?.[id] ?? []).length > 0);
 
   const triggersHtml = (model.triggers || []).map((t, idx) => {
     // Show field name if target is a numeric field index
@@ -2818,8 +2847,9 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
     // const typeExpr = (f.typeExpr ?? '').trim() || String(f.type);
     // const valueSummary = f.values.length > 0 ? ` | values ${f.values.length}` : '';
     return `
-    <div class="trigger-item hidden-field-item" draggable="true" data-type="field" data-field-idx="${fieldIdx}"${f.index == null ? ' data-no-index="1"' : ''} data-field-name="${escapeAttr(f.name)}" data-row="${f.row}" data-col="${f.col}" data-span="${Math.max(1, f.len + (f.values.length > 0 ? 2 : 0))}" title="Drag onto the preview to unhide; double-click to show in source">
+    <div class="trigger-item hidden-field-item" draggable="${!f.notDrawn}" data-type="field" data-field-idx="${fieldIdx}"${f.index == null ? ' data-no-index="1"' : ''} data-field-name="${escapeAttr(f.name)}" data-row="${f.row}" data-col="${f.col}" data-span="${Math.max(1, f.len + f.shape.extraCols)}" title="${f.notDrawn ? 'Vertex does not draw this field' : 'Drag onto the preview to unhide'}; double-click to show in source">
       <div class="trigger-target">Field ${fieldIdx} - ${escapeHtml(f.name)}</div>
+      ${f.notDrawn ? `<div class="trigger-program">Not drawn: ${escapeHtml(f.notDrawn)}</div>` : ''}
       <div class="trigger-actions">
         <button class="trigger-action-btn delete" onclick="deleteHiddenField(event, ${fieldIdx})" title="Delete">×</button>
       </div>
@@ -2890,7 +2920,7 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       <button onclick="window.__frmVscodeApi && window.__frmVscodeApi.postMessage({ command: 'convertButtons' })">Convert</button>
       <button onclick="window.__frmVscodeApi && window.__frmVscodeApi.postMessage({ command: 'dismissMixedButtons' })">Dismiss</button>
     </div>` : ''}
-    <div class="window">
+    <div class="window look-${look}${look === 'only' ? '' : ' look-vx'}">
       <div class="titlebar">
         <div class="caption">
           <span class="title" title="Double-click to edit header">${escapeHtml(model.title)}</span>
@@ -2919,12 +2949,15 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
       </div>
       <div class="content${model.backgrounds.length ? ' has-backgrounds' : ''}">
         <div class="bg-layer">${backgroundsHtml}</div>
-        ${model.tabs && model.tabs.length ? `
-        <div class="tabs" id="tabs">
-          ${model.tabs.map((t,i) => `<div class="tab${i===0?' active':''}" data-tab-id="${t.id}" title="${escapeHtml(t.label)}">${escapeHtml(t.label.replace(/_/g, ' '))}</div>`).join('')}
-        </div>` : ''}
         <div class="main-container">
-          <div class="form-area">
+          <div class="form-area${model.tabs?.length ? ' with-tabs' : ''}">
+            ${chrome.menu ? '<div class="form-menu"><span>File</span><span>Edit</span><span>Links</span><span>Show</span></div>' : ''}
+            ${model.tabs && model.tabs.length ? `
+            <div class="tabs" id="tabs">
+              ${model.tabs.map((t,i) => `<div class="tab${i===0?' active':''}${isEmptyTab(t.id) ? ' tab-empty' : ''}" data-tab-id="${t.id}" title="${escapeHtml(t.label)}${isEmptyTab(t.id) ? '&#10;Nothing is on this tab only: Vertex does not show it' : ''}">${escapeHtml(t.label.replace(/_/g, ' '))}</div>`).join('')}
+            </div>` : ''}
+            <div class="form-panel">
+            ${look === 'only' && model.tabs?.length ? windowButtons('tab-toolbar') : ''}
             <div class="grid-frame" id="gridFrame">
             <div class="grid gridlines" style="grid-template-columns: repeat(${model.cols}, var(--col-w)); grid-template-rows: repeat(${model.rows}, var(--row-h)); width: calc(${model.cols} * var(--col-w) + ${(model.cols - 1)} * var(--col-gap)); height: calc(${model.rows} * var(--row-h) + ${(model.rows - 1)} * var(--row-gap));">
               <div id="gridCellHighlight" class="grid-cell-highlight hidden"></div>
@@ -2937,11 +2970,13 @@ function renderPreview(model: FrmModel, opts: PreviewOptions): PreviewParts {
               <div id="resizeSizeLabel" class="resize-size-label hidden"></div>
               <div id="elResizeLabel" class="resize-size-label el-resize-label hidden"></div>
             </div>
-            ${bottomBarHtml ? `
-            <div class="bottom-bar">
-              ${bottomBarHtml}
+            ${chrome.statusBar === 'FRAME' ? statusBar : ''}
             </div>
-            ` : ''}
+            <div class="bottom-bar">
+              <div class="form-buttons" style="min-width:calc(${barCols} * var(--col-w));">${bottomBarHtml}</div>
+              ${windowButtons('window-buttons')}
+            </div>
+            ${chrome.statusBar === 'DIALOG' ? statusBar : ''}
           </div>
           <div class="side-panels">
             <div id="propsPanel" class="props-panel hidden" data-keep-children role="region" aria-label="Properties"></div>

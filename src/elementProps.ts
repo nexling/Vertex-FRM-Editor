@@ -268,7 +268,7 @@ function tabIdsOf(statements: Statement[]): number[] {
   return statements.filter(s => s.keyword === 'page_header' && s.index !== undefined).map(s => s.index!).sort((a, b) => a - b);
 }
 
-/** Previews and backgrounds named in no tab's list are on every tab. */
+/** An element named in no tab's list is on every tab. For these, "all tabs" is written as no list at all. */
 const NO_LIST_IS_ALL = ['preview', 'bgimage'];
 
 /** The tabs whose opt_* lists name each element, by `kind:index`. */
@@ -290,7 +290,7 @@ function tabsByElement(lines: string[], statements: Statement[]): Map<string, Se
 function readTabs(listed: Map<string, Set<number>>, type: string, index: number, tabIds: number[]): string {
   const own = listed.get(`${itemKind(type)}:${index}`);
   const on = tabIds.filter(id => own?.has(id));
-  if (on.length === tabIds.length || (!on.length && NO_LIST_IS_ALL.includes(type))) return 'all';
+  if (on.length === tabIds.length || !on.length) return 'all';
   return on.join(' ');
 }
 

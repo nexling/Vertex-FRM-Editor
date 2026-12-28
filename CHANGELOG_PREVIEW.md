@@ -1,5 +1,23 @@
 # Changelog
 
+## 2026-12-28
+
+### Added
+
+- The preview draws a form the way Vertex BD shows it for its `vxdbase_winstyle`: `only`, `VXUI`, and `VXUI` with `revision= 2`. Fonts, cell size, window frame, menu, status bar, OK/Cancel/Save/Help, dropdowns, required and list-only fields follow the style, measured from Vertex screenshots.
+- What a style ignores is ignored in the preview too: `only` prints `#[rows,cols]*` as text instead of drawing a box, and only `VXUI` revision 2 has multi-line and frameless fields. In `VXUI` without `revision= 2` an unlocked field is a dropdown only when something follows its ignore value (values, `7 0`, even a comment).
+
+### Changed
+
+- Buttons on row 100 sit at their column in the bottom bar, as in Vertex. Buttons at columns such as 0, 1 and 2 therefore overlap; hover one to bring it to the front.
+- On a form with tabs, texts, fields, buttons and images named in no `opt_*` list are shown on every tab, as in Vertex; they used to be hidden. The Properties panel shows them as on all tabs.
+- A tab with nothing assigned to it is greyed out, because Vertex doesn't show it.
+- Fields Vertex doesn't draw (type `0` in `VXUI`, or no valid ignore value) are listed under Hidden Fields with the reason, instead of drawn on the form.
+
+### Fixed
+
+- A field without an ignore value no longer makes the field on the next line disappear, and dropdown values on `\` continuation lines are read.
+
 ## 2026-12-26
 
 ### Changed

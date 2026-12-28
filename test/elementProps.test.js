@@ -184,6 +184,11 @@ test('image, preview and background values', () => {
   assert.equal(set('bgimage', 1, 'transparency', '256'), undefined);
 });
 
+test('an element in no tab list is on every tab', () => {
+  const p = readElementProps(L('page_header(1)= "One"\npage_header(2)= "Two"\ntext(1)= 1 1 "A"\ntext(2)= 2 1 "B"\nopt_text(1)= 2'));
+  assert.deepEqual([p['text:1'].values.tabs, p['text:2'].values.tabs], ['all', '1']);
+});
+
 test('tabs', () => {
   assert.deepEqual(changed(set('field', 3, 'tabs', 'all')), ['opt_field(1)= 1 2 3']);
   const moved = set('field', 1, 'tabs', '2');
