@@ -2,7 +2,7 @@
   "name": "vertex-frm-preview",
   "displayName": "Vertex FRM",
   "description": "Vertex FRM form files: live preview and editing, syntax colours, completion, hover help and diagnostics",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "repository": {
     "type": "git",
     "url": "https://github.com/nexling/Vertex-FRM-Editor"
