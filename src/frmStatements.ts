@@ -147,6 +147,11 @@ export function referenceTokens(lines: string[], s: Statement, kind: ItemKind, g
     case 'group': return listTokens(lines, s).slice(groupFixed).filter(isIndex);
     case 'tab_order': return listTokens(lines, s).filter(isIndex);
     case 'trigger': return listTokens(lines, s).slice(0, 1).filter(isIndex);
+    case 'button': case 'pushbutton': {
+      // button(1)= listboxbutton_of_field 5 "STD" @program P: makes field 5 a dropdown
+      const [name, field] = listTokens(lines, s);
+      return field && /^listboxbutton_of_field$/i.test(name.text) ? [field].filter(isIndex) : [];
+    }
   }
   return [];
 }

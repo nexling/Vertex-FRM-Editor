@@ -36,6 +36,11 @@ function changed(lines) {
   return lines.filter((l, i) => l !== before[i]);
 }
 const set = (type, index, key, value) => setElementProp(L(FORM), { type, index }, key, value);
+test('field type flags: one entry per bit, all named', () => {
+  const { bits } = PROP_DEFS.field.find(p => p.key === 'type');
+  assert.deepEqual(bits.map(b => b.bit), Array.from({ length: 17 }, (_, n) => 1 << n));
+  assert.ok(!bits.some(b => /unknown/i.test(b.label)));
+});
 const flag = (type, index, key, bit, on) => setElementFlag(L(FORM), { type, index }, key, bit, on);
 
 test('reads every property as written', () => {

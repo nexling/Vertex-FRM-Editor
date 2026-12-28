@@ -50,9 +50,9 @@ const size = (rowsLabel = 'Rows', colsLabel = 'Columns'): PropDef[] => [
   { key: 'cols', label: colsLabel, kind: 'int', min: 1, pair: true }
 ];
 const tabs: PropDef = { key: 'tabs', label: 'Tabs', kind: 'tabs' };
-const STRETCH_BITS = [{ bit: 1, label: 'No horizontal stretch' }, { bit: 2, label: 'No vertical stretch' }];
+// They are about the element's area when the user resizes the window, not about scaling a picture
+const STRETCH_BITS = [{ bit: 1, label: 'Keep width when the window is resized' }, { bit: 2, label: 'Keep height when the window is resized' }];
 const TRANSPARENT_BITS = [{ bit: 64, label: 'Transparent by alpha channel' }, { bit: 128, label: 'Transparent by top left corner\'s colour' }];
-const unknown = (bit: number) => ({ bit, label: 'Unknown value' });
 
 export const PROP_DEFS: Record<string, PropDef[]> = {
   text: [
@@ -69,9 +69,12 @@ export const PROP_DEFS: Record<string, PropDef[]> = {
     {
       key: 'type', label: 'Type', kind: 'flags', bits: [
         { bit: 1, label: 'Active field' }, { bit: 2, label: 'No free-text field' }, { bit: 4, label: 'Locked field' },
-        { bit: 8, label: 'Must assign a value before closing' }, ...[16, 32, 64, 128, 256, 512, 1024, 2048].map(unknown),
+        { bit: 8, label: 'Must assign a value before closing' }, { bit: 16, label: 'Unique value' },
+        { bit: 32, label: 'Search form: this value or more (with 64: not this value)' }, { bit: 64, label: 'Search form: this value or less' },
+        { bit: 128, label: 'F3 opens what the field names ("only" forms)' }, { bit: 256, label: 'With 128: folder of the project' },
+        { bit: 512, label: '512: no effect found in Vertex' }, { bit: 1024, label: '1024: no effect found in Vertex' }, { bit: 2048, label: '2048: no effect found in Vertex' },
         { bit: 4096, label: 'EXO field' }, { bit: 8192, label: 'Transparent field' }, { bit: 16384, label: 'Right align' },
-        { bit: 32768, label: 'Center align' }
+        { bit: 32768, label: 'Center align' }, { bit: 65536, label: 'Left align (also numbers in a list view)' }
       ]
     },
     row(), col(),

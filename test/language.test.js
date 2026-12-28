@@ -41,6 +41,12 @@ test('without revision 2 the group has two fixed values', () => {
   assert.equal(renumber('field(3)= A 1 1 1 5 7\ngroup(1)= 1+2 3 3', 'field'), 'field(1)= A 1 1 1 5 7\ngroup(1)= 1+2 3 1');
 });
 
+test('renumber follows listboxbutton_of_field, not other numbers on button lines', () => {
+  assert.equal(renumber(
+    'field(4)= A 1 1 1 5 7\nfield(2)= B 1 2 1 5 7\npushbutton(4)= listboxbutton_of_field  4  "STD" @a.prg P\nbutton= listboxbutton_of_field 2 "DYN" @b(4) C\nbutton(2)= 4 2 "x" @P P', 'field'),
+    'field(1)= A 1 1 1 5 7\nfield(2)= B 1 2 1 5 7\npushbutton(4)= listboxbutton_of_field  1  "STD" @a.prg P\nbutton= listboxbutton_of_field 2 "DYN" @b(4) C\nbutton(2)= 4 2 "x" @P P');
+});
+
 test('renumber gives unindexed lines a number', () => {
   assert.equal(renumber('text= 1 1 "a"\ntext(1)= 2 1 "b"\ntext()= 3 1 "c"\nopt_text(1)= 1', 'text'),
     'text(1)= 1 1 "a"\ntext(2)= 2 1 "b"\ntext(3)= 3 1 "c"\nopt_text(1)= 2');

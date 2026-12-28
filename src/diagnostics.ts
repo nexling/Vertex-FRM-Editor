@@ -94,6 +94,8 @@ export function findProblems(lines: string[], files: FileLookup = {}): Problem[]
       if (!missing.length || (s.keyword === 'opt_text' && groupFixed !== 3)) continue;
       if (s.keyword === 'group') {
         report(s, 'error', `Field(s) ${missing.join(', ')} referenced in group but not declared`);
+      } else if (/^(push)?button$/.test(s.keyword)) {
+        report(s, 'warning', `listboxbutton_of_field refers to field ${missing.join(', ')}, which is not declared`);
       } else if (optListKind(s.keyword)) {
         // Vertex lets a number pass that is below the highest index (fields, texts) or the lowest one (the others)
         const limit = (kind === 'field' || kind === 'text' ? Math.max : Math.min)(...[...declared].map(Number));

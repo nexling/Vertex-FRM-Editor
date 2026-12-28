@@ -4,6 +4,10 @@
 
 ### Added
 
+- The Properties panel and the hover help name the field type flags that were unknown: 16 unique value, 32/64/96 limits of a search form, 128/256 F3, and 65536 left align, which was missing. For 512, 1024 and 2048 they say that tests in Vertex BD showed no effect.
+- Hover help explains the group types 32, 64, 128 and 256, what a second group is for, the numbers of `text_font` and `field_font`, and that an image's +1 and +2 are about resizing the window, not about scaling the picture.
+- Problems reports a `trigger=` above its field, which Vertex rejects, and more that does nothing: `lock()`, colour codes such as `\R` in texts, and in an `only` form images, background colours and negative button widths.
+- Problems warns when a form has no fields, because Vertex doesn't open it, and when a `listboxbutton_of_field` button names a field that doesn't exist.
 - Problems reports what Vertex BD rejects, leaves out or ignores, for the form's window style: index 0, incomplete lines, field types and ignore values that don't work, values on locked fields, checkboxes without a usable variable, items on row 0 or outside `port_size`, empty tabs, missing pictures and `path:` lists, statements that need `VXUI`, and `charset= latin1` in a UTF-8 file.
 - Problems warns when `opt_text` picks other texts than it says: without `revision= 2`, Vertex counts text lines there and doesn't read their indexes.
 - The preview draws a form the way Vertex BD shows it for its `vxdbase_winstyle`: `only`, `VXUI`, and `VXUI` with `revision= 2`. Fonts, cell size, window frame, menu, status bar, OK/Cancel/Save/Help, dropdowns, required and list-only fields follow the style, measured from Vertex screenshots.
@@ -32,6 +36,7 @@
 
 ### Fixed
 
+- "FRM: Renumber fields" also updates the field number in `listboxbutton_of_field` button lines; those buttons used to end up on the wrong field.
 - The same index in the `if` and the `else` part of a form is no longer reported as a duplicate.
 - The preview draws fields with an ignore value such as `0x00ffffff`, checkboxes and radio buttons with variables such as `PRE~DIR`, `CONSTR.PE` or `@REF`, and field types with a flag in them twice, as Vertex does.
 - The dashed outline for elements outside `port_size` no longer appears for boxes that fit, for elements on another tab, or for elements put at 1000.

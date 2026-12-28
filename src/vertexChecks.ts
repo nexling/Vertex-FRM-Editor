@@ -24,6 +24,8 @@ const STYLE_NAMES: Record<WindowLook, string> = { only: 'an "only" form', vxui: 
 const FIELD = /^\s*(?:"[^"]*"|<[^>]*>|[$\w]+)\s+(\d+(?:\+\d+)*)\s+(\d+)\s+(\d+)\s+(\d+)(?:\.\d+|\|(\d+))?(?!\S)(.*)$/;
 /** A field's line that ends before its ignore value. */
 const SHORT_FIELD = /^\s*(?:"[^"]*"|<[^>]*>|[$\w]+)\s+\d+(?:\+\d+)*(?:\s+\d+){0,3}\s*$/;
+/** Codes that once set colours and fonts, at the start of a text. */
+const TEXT_CODE = /^\s*-?\d+\s+-?\d+\s*"(\\[12I_&bRGYBMCW])/;
 const BUTTON = /^\s*(\d+)\s+(\d+)(?:\s+(\d+))?\s*(?:"([^"]*)"|\{([^}]*)\})?(.*)$/;
 
 /** 1000 hides an item; 99 and 999 are used for it too. */
@@ -81,6 +83,9 @@ function fieldProblems(lines: string[], statements: Statement[], look: WindowLoo
     if (has(RIGHT) && has(CENTER)) report(s, 'warning', 'Right (16384) and center (32768) cancel each other: the text is left-aligned');
     if (has(LOCKED) && has(REQUIRED)) report(s, 'warning', 'The field is required (8) but locked (4): the user can not fill it in');
     if (hidden || notDrawn) continue;
+    if (look === 'only' && /^\s*0x(?!(?:00)?f{6}(?!\S))[\da-f]+(?!\S)/i.test(tail)) {
+      report(s, 'info', 'Vertex shows no background colour (0x...) here: it needs vxdbase_winstyle= VXUI');
+    }
 
     const values = [...tail.matchAll(/"([^"]+)"/g)].map(v => v[1]);
     const listFound = (name: string) => files.valuesExist?.(name) !== false;
@@ -184,6 +189,19 @@ function placeProblems(lines: string[], statements: Statement[], look: WindowLoo
   }
 }
 
+/** A field's trigger has to come after the field's own line; where the group is doesn't matter. */
+function triggerOrderProblems(lines: string[], statements: Statement[], report: Report): void {
+  const firstLine = new Map<number, number>();
+  for (const f of itemsOf(statements, 'field')) if (f.index !== undefined && !firstLine.has(f.index)) firstLine.set(f.index, f.startLine);
+  for (const s of statements) {
+    if (s.keyword !== 'trigger' || s.valueStart < 0) continue;
+    const field = joinedValue(lines, s).match(/^\s*(\d+)\s/)?.[1];
+    if (field !== undefined && (firstLine.get(Number(field)) ?? -1) > s.startLine) {
+      report(s, 'error', `Vertex rejects this line: a trigger must come after its field, and field(${field}) is further down`);
+    }
+  }
+}
+
 /** Statements that do nothing in the form's window style. */
 function ignoredProblems(lines: string[], statements: Statement[], look: WindowLook, styled: boolean, report: Report): void {
   const only = look === 'only';
@@ -196,6 +214,16 @@ function ignoredProblems(lines: string[], statements: Statement[], look: WindowL
       report(s, 'info', 'Vertex ignores port_size in a form without vxdbase_winstyle');
     }
   });
+  for (const s of statements) {
+    if (s.valueStart < 0) continue;
+    const value = joinedValue(lines, s);
+    const code = s.keyword === 'text' ? value.match(TEXT_CODE)?.[1] : undefined;
+    if (s.keyword === 'lock') {
+      report(s, 'warning', 'lock() does nothing in Vertex: the fields it names can still be edited. Use field type 4 to lock a field.');
+    } else if (code) {
+      report(s, 'info', `The code ${code} no longer sets a colour or font: Vertex ${only ? 'leaves it out' : 'prints it as text'}`);
+    }
+  }
   let breakSeen = false;
   for (const s of only ? statements : []) {
     if (s.valueStart < 0) continue;
@@ -204,6 +232,10 @@ function ignoredProblems(lines: string[], statements: Statement[], look: WindowL
       report(s, 'warning', 'Vertex prints #[rows,cols]* as text instead of drawing a box: boxes need vxdbase_winstyle= VXUI');
     } else if (s.keyword === 'page_listview') {
       report(s, 'warning', 'Vertex shows no list view here: page_listview needs vxdbase_winstyle= VXUI');
+    } else if (/^(bg)?image$/.test(s.keyword) && s.index !== 0) {
+      report(s, 'warning', 'Vertex shows no images here: they need vxdbase_winstyle= VXUI');
+    } else if (/^(push)?button$/.test(s.keyword) && /^\s*\d+\s+\d+\s+-\d+\s*["{]/.test(value)) {
+      report(s, 'warning', 'Vertex shows the negative width instead of the label here: it needs vxdbase_winstyle= VXUI');
     } else if (/^(save|help)_button$/.test(s.keyword) && /^\s*0*[1-9]/.test(value)) {
       report(s, 'info', `Vertex does not show ${s.keyword} here: it needs vxdbase_winstyle= VXUI`);
     } else if (s.keyword === 'option_button') {
@@ -243,12 +275,17 @@ export function vertexProblems(lines: string[], statements: Statement[], files: 
   incompleteProblems(lines, statements, report);
   // The rest depends on the window style, which a fragment or a report template doesn't have
   if (!hasPreviewableForm(text)) return;
+  if (!itemsOf(statements, 'field').length) {
+    const first = statements.find(s => /^(header|port_size|vxdbase_winstyle)$/.test(s.keyword)) ?? statements[0];
+    if (first) report(first, 'warning', 'The form has no fields: Vertex does not open a form without at least one field(n)= line');
+  }
   fieldProblems(lines, statements, look, files, report);
   buttonProblems(lines, statements, look, report);
   placeProblems(lines, statements, look, report);
+  triggerOrderProblems(lines, statements, report);
   ignoredProblems(lines, statements, look, style !== undefined, report);
   emptyTabProblems(lines, statements, report);
-  for (const s of itemsOf(statements, 'image')) {
+  for (const s of look === 'only' ? [] : itemsOf(statements, 'image')) {
     const file = joinedValue(lines, s).match(/^[^"{]*"([^"]+)"/)?.[1];
     if (file && !file.includes('@') && files.imageExists?.(file) === false) {
       report(s, 'warning', `${file} not found: Vertex leaves the image out`);

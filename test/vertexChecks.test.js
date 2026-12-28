@@ -101,7 +101,7 @@ test('statements a window style ignores', () => {
   const box = ['text(2)= 2 2 "#[3,10]*"'];
   matches(check('only', box), /prints #\[rows,cols\]\* as text/);
   matches(check('vxui', box));
-  const ignored = findProblems(['port_size= 20 60', 'header= "x"', 'text(1)= 1 1 "a"']);
+  const ignored = findProblems(['port_size= 20 60', 'header= "x"', 'text(1)= 1 1 "a"', 'field(1)= A 1 2 2 5 7', 'group(1)= 0 1 1']);
   assert.deepEqual(ignored.map(p => p.message), ['Vertex ignores port_size in a form without vxdbase_winstyle']);
   matches(check('only', ['page_listview(0)= 1 1 5 20 0']), /needs vxdbase_winstyle= VXUI/);
 });
@@ -140,4 +140,42 @@ test('latin1 form saved as UTF-8', () => {
   assert.equal(encodingProblem(lines, undefined), undefined);
   assert.equal(encodingProblem(['charset= latin1', 'text(1)= 1 1 "Hojd"'], 'utf8'), undefined);
   assert.equal(encodingProblem(['charset= utf8', lines[1]], 'utf8'), undefined);
+});
+
+test('a trigger before its field', () => {
+  const f = n => `field(${n})= A${n} 1 ${n} 2 5 7`;
+  const g = look => look === 'rev2' ? 'group(1)= 0 1 0 1 2' : 'group(1)= 0 1 1 2';
+  for (const look of ['only', 'vxui', 'rev2']) {
+    matches(check(look, ['trigger= 1 a.prg P', f(1), f(2), g(look)]), /^1 error Vertex rejects this line: .* field\(1\) is further down/);
+    matches(check(look, [f(1), 'trigger= 2 a.prg P', f(2), g(look)]), /^2 error .* field\(2\) is further down/);
+    matches(check(look, [f(1), 'trigger= 1 a.prg P', f(2), g(look)]));
+    matches(check(look, ['trigger= $ONSTART a.prg P', f(1), f(2), g(look)]));
+  }
+});
+
+test('a form without fields', () => {
+  const found = lines => findProblems(lines).map(p => `${p.startLine + 1} ${p.severity} ${p.message}`).filter(m => /no fields/.test(m));
+  const form = ['! x', 'vxdbase_winstyle= VXUI', 'port_size= 5 20', 'text(1)= 1 1 "a"'];
+  matches(found(form), /^2 warning The form has no fields: Vertex does not open/);
+  matches(found([...form, '!field(1)= A 1 2 2 5 7']), /^2 warning/);
+  matches(found([...form, 'field(1)= A 1 2 2 5 7']));
+  matches(found(['text(1)= 1 1 "a"'])); // a fragment, not a form
+});
+
+test('listboxbutton_of_field names a field', () => {
+  const f = 'field(1)= A 1 2 2 5 7';
+  matches(check('vxui', [f, 'group(1)= 0 1 1', 'button(1)= listboxbutton_of_field 1 "STD" @a.prg P']));
+  matches(check('vxui', [f, 'group(1)= 0 1 1', 'button(1)= listboxbutton_of_field 5 "STD" @a.prg P']), /^3 warning listboxbutton_of_field refers to field 5, which is not declared/);
+});
+
+test('what no style, or only VXUI, does', () => {
+  for (const look of ['only', 'vxui', 'rev2']) matches(check(look, ['lock(1)= 1 1']), /^1 warning lock\(\) does nothing/);
+  matches(check('only', ['text(2)= 2 2 "\\Rred"']), /^1 info The code \\R .* leaves it out/);
+  matches(check('vxui', ['text(2)= 2 2 "\\Rred"']), /^1 info The code \\R .* prints it as text/);
+  matches(check('vxui', ['text(2)= 2 2 "a\\Rred"', 'text(3)= 3 2 "\\\\server"']));
+  matches(check('only', ['image(1)= 2 2 3 5 1+2 "a.png"'], { imageExists: () => false }), /^1 warning Vertex shows no images here/);
+  matches(check('only', ['button(1)= 2 2 -12 "x" @P P']), /^1 warning Vertex shows the negative width/);
+  matches(check('vxui', ['button(1)= 2 2 -12 "x" @P P']));
+  matches(field('only', 'A 1 2 2 5 0x0000ffff'), /^1 info Vertex shows no background colour/);
+  matches(field('rev2', 'A 1 2 2 5 0x0000ffff'));
 });

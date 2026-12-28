@@ -45,7 +45,13 @@ port_size = rows columns
     },
     {
         label: "text_font",
-        detail: `Sets font to be used by texts in form, its set in numeric form, 5 is default font.`,
+        detail: `Font of the texts and of OK/Cancel in an "only" form; VXUI ignores it.
+- 3 = Courier, bold
+- 4 = sans-serif, bold and larger
+- 5 = small sans-serif (Microsoft Sans Serif)
+- 6 = small sans-serif (Arial)
+- 8 = Courier, larger
+- other numbers, or no text_font = Courier`,
         documentation: `Example:\n
 \`\`\`vertexfrm
 text_font = 5
@@ -54,7 +60,7 @@ text_font = 5
     },
     {
         label: "field_font",
-        detail: `Sets font to be used by texts inside fields in form, its set in numeric form, 5 is default font.`,
+        detail: `Font of the form's buttons in an "only" form; VXUI ignores it. The numbers are those of text_font; without field_font it is Courier.`,
         documentation: `Example:\n
 \`\`\`vertexfrm
 field_font = 5
@@ -186,7 +192,7 @@ page_header(tabindex) = "Tab Name"
 - page: page_header index the table is shown on; 0 = every page that has no table of its own
 - srow scol: starting row and column
 - nrow ncol: height in rows and width in columns
-- mode: +1 no horizontal stretching, +2 no vertical stretching
+- mode: +1 the table keeps its width when the user resizes the window, +2 it keeps its height; with 1+2 the window can't be resized
 
 The columns are the fields (field type +4096, exo fields, are controls instead). Fields shown on every page come first, ordered by start column and then index; then the fields of opt_field(page) in listed order.
 The column heading is the text with the same index as the field; its row and column don't matter.
@@ -376,13 +382,17 @@ opt_preview(tabindex) = previewindex1 previewindex2 previewindexn...
     },
     {
         label: "group",
-        detail: `group defines selection order of fields, all fields must belong to a group, usually all fields belong to group 1, unsure what multiple groups are used for.
+        detail: `group defines selection order of fields. All fields must belong to a group, usually group 1. Group 2 is for forms on two databases: the fields of the sub database, such as d_OPTIONS in the component database.
 Types:
 - 1 = Lines can be added
 - 2 = Lines can be deleted
 - 4 = Browse order will not change
 - 8 = The specified browse order will be used
 - 16 = The first predefined choice is the default when a line is inserted
+- 32 = List view: adding a line with $ADDROW runs the trigger of the field with the cursor
+- 64 = No Save button and no saving with Ctrl+U; OK still saves
+- 128 = List view: only one line can be selected
+- 256 = List view: the selection is hidden while the list doesn't have the focus
 - 512 = List view: clicking a column heading doesn't sort (25.0)
 - 1024 = List view: no column headings (26.0)`,
         documentation: `Example:\n
@@ -397,7 +407,9 @@ group(groupnr)= type RL field1 field2 fieldn...
     },
     {
         label: "text",
-        detail: `adds given text to form.`,
+        detail: `adds given text to form.
+In VXUI: "-[ncol]*" is a horizontal line, "|[nrow]*" a vertical one, "Title#[nrow,ncol]*" a box and "Title#[0,ncol]*" a line with text; a negative column right-aligns the text there.
+An "only" form prints those as text. The old colour and font codes (\\R, \\I, \\_ ...) style nothing: "only" drops them, VXUI prints them.`,
         documentation: `Example:\n
 \`\`\`vertexfrm
 text= 1 5 "Hello World"
@@ -416,10 +428,11 @@ text(index)= row column "text"
         label: "image",
         detail: `adds given image to form. Searches images from directory: forms/images/ if no $DIR path is given.
 Types:
-- +1   = no horizontal stretch
-- +2   = no vertical stretch
+- +1   = the image's area keeps its width when the user resizes the window
+- +2   = it keeps its height; with 1+2 the window can't be resized
 - +64  = use alpha channel for transparency
 - +128 = use top left corner for transparency
+The picture is shrunk to fit its area, never enlarged; 0 rows or columns = the picture's own size. An "only" form shows no images.
 Supported file formats: BMP, JPG, TIF, GIF, PNG`,
         documentation: `Example:\n
 \`\`\`vertexfrm
@@ -434,7 +447,7 @@ image(index)= rowupperleftcorner columnupperleftcorner maxrowsize maxcolumnsize 
     {
         label: "bgimage",
         detail: `adds a background image or colour behind the form. Searches images from directory: forms/images/ if no $DIR path is given.
-Several are drawn in index order, the highest on top. If a form has none, Vertex reads def_bg_*.vxf in the forms folder.
+An "only" form shows none. Several are drawn in index order, the highest on top. If a form has none, Vertex reads def_bg_*.vxf in the forms folder.
 Width and height: pixels, -1 = fit to the area, 0 = the image's own size
 Transparency: 0 = opaque, 255 = fully transparent
 Modes:
@@ -466,25 +479,23 @@ Styles:
 - +2 = user freetype disallowed, only dropdown options or buttons can set value to field.
 - +4 = locked field, can not be modified by user or buttons or dropdown options.
 - +8 = Value must be set to field before closing form is accepted. (cancelling form still works, saving won't work if field is empty)
-- +16 = Field is unique, can not have the same value across multiple rows of database.
-- +32 = Lower limit field in a selection screen
-- +64 = Upper limit field in a selection screen
-- +128 = Interrupt by pressing f3 (“Show”) is allowed
+- +16 = Field is unique, can not have the same value across multiple rows of database. A value that exists is refused; empty is allowed.
+- +32 = Search form: finds this value or more
+- +64 = Search form: finds this value or less
+- +96 (32+64) = Search form: finds everything but this value
+- +128 = F3 opens what the field names: a text if the field's name starts with T, an image with I, a database with D. Seen in "only" forms, not in VXUI revision 2.
 - +256 = The file associated with the previous operation (128) 
         will be retrieved from: 
         - the general directory if that is active 
         - the directory defined by the PROJ_ID in the active field
-- +512 = The field will not be listed (hidden) (can not get this to work)
-- +1024 = unsure
-- +2048 = unsure
+- +512, +1024, +2048 = no effect found in Vertex BD 32.0.12. The manual says of 512 both that the field isn't listed and that long content opens a window.
 - +4096 = Exo field, not part of object/database
 - +8192 = no frame around field.
 - +16384 = text is right aligned inside field.
 - +32768 = text is centered inside field.
-- +65536 = unsure
-- +131072 = unsure
-- +262144 = unsure
-- +524288 = unsure
+- +65536 = text is left aligned, also numbers in a list view
+
+In place of the ignore value, 0x00BBGGRR gives the field a background colour in VXUI: 0x0000ffff is yellow.
 `,
         documentation: `Example:\n
 \`\`\`vertexfrm
