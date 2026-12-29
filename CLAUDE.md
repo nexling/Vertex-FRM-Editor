@@ -8,7 +8,25 @@ Live, editable webview preview plus language features for Vertex FRM form files 
 - Tests: `npm test` (compiles, then `node --test test/*.test.js`). Summary only: `npm test 2>&1 | grep -E "^ℹ (pass|fail)"`
 - Package: `npm run package` (vsce)
 - Release: `npm run release -- patch` (or `minor`, `major`, `x.y.z`) from a clean `main` tests, packages, commits the version, tags, pushes and publishes a GitHub release with the `.vsix`, all on this machine (no GitHub Actions). Add `--dry-run` to publish nothing. It builds in its own worktree, `scratch/release`; only committed changes are included. Notes come from the `CHANGELOG_PREVIEW.md` entries added since the previous tag, so keep each entry on one line.
-- Manual check: `test-form.frm`, `test-list-form.frm` at the repo root; `test/native/*.vxf` (one form per window style, written by `make-forms.js`) to compare with Vertex BD.
+- Manual check: `test-form.frm`, `test-list-form.frm` at the repo root; `test/native/*.vxf` (one form per window style, written by `make-forms.js`) to compare with Vertex BD, see the next section.
+
+## Testing forms in Vertex BD (`scripts/vertex/`)
+
+Tools to check what Vertex really does with a form instead of guessing. Use and extend these; don't write new capture scripts. Read `scripts/vertex/README.md` (workflow, requirements, pitfalls) before the first use.
+
+| Need | Tool |
+|---|---|
+| Small test forms in all three window styles | `probe.js` (library: `probe(name, lines)`) |
+| How Vertex draws a form, its controls and its error boxes | `python scripts/vertex/native.py [NAME...]` (Vertex must be running) |
+| How the preview draws it, without VS Code | `npm run compile`, then `node scripts/vertex/preview.js [NAME...]` |
+| Difference in pixels / in element positions | `python scripts/vertex/compare.py [--save]` / `--geo [REGEX]`; `sheet.py` for one picture of many |
+| Behaviour: saving, triggers, F3, right-click menus, list views | `dbform.py` (library, in-memory table; Vertex must be running; `--close` cleans up after an interrupted test) |
+| False alarms from a Problems check on real forms | `node scripts/vertex/problems.js ["message part"]` |
+| Which flags real forms use | `python scripts/vertex/survey.py FOLDER KEYWORD POSITION` |
+
+- Forms go in `scratch/vertex/forms/`, results next to it, throwaway scripts in `scratch/vertex/` (not in git). This repo is public: never commit customer forms or pictures of them.
+- Vertex is the user's own session: ask before starting it, and always close the forms you open.
+- After changing how the preview draws, compare against `compare.py`'s saved percentages; after changing a check, run `problems.js`.
 
 ## Reading the big files
 

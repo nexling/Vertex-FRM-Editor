@@ -3,3 +3,4 @@ out/
 *.vsix
 desktop.ini
 scratch/
+__pycache__/

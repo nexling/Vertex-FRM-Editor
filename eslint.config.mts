@@ -4,8 +4,8 @@ import tseslint from "typescript-eslint";
 import { defineConfig, globalIgnores } from "eslint/config";
 
 export default defineConfig([
-  // Compiled output
-  globalIgnores(["out/"]),
+  // Compiled output, working files
+  globalIgnores(["out/", "scratch/"]),
   { files: ["**/*.{js,mjs,cjs,ts,mts,cts}"], plugins: { js }, extends: ["js/recommended"] },
   tseslint.configs.recommended,
   // Extension host
@@ -18,9 +18,9 @@ export default defineConfig([
       globals: { ...globals.browser, acquireVsCodeApi: "readonly" },
     },
   },
-  // Node tests
+  // Node tests and tools
   {
-    files: ["test/**/*.js"],
+    files: ["test/**/*.js", "scripts/**/*.js"],
     languageOptions: { sourceType: "commonjs", globals: globals.node },
     rules: { "@typescript-eslint/no-require-imports": "off" },
   },
