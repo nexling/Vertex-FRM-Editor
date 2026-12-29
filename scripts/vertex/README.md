@@ -45,4 +45,6 @@ Write a script in `scratch/vertex/` that makes one form per question with `probe
 - A `trigger=` line must come after the line of its field.
 - Vertex runs no other command while a form preview or dialog is open. If a test is interrupted, run `python scripts/vertex/dbform.py --close` or `VertexCli.exe --close-form`.
 - Test one flag per form, or put a plain field between: Vertex's menus keep their state from the field before.
+- A field's trigger ran on F5 (`key(c, 0x74)`), not when Tab was sent to the field.
+- Black blocks in a native picture mean Vertex had not finished drawing: capture that form again. Title bar colour and focus outlines also differ between captures; `compare.py` crops the title bar.
 - Results so far are from Vertex BD 32.0.12.

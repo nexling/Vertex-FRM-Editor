@@ -175,7 +175,8 @@ def key(c, vk):
 
 
 def right_click(h, c):
-    """Opens Vertex's menu on a control, closes it again. -> its items; greyed ones end with (grey)"""
+    """Opens Vertex's menu on a control, closes it again. -> its items; greyed ones end with (grey).
+    The VXUI styles draw their own items, without a text to read: those come as #command-id (#-1: a submenu)."""
     focus(c)
     win32gui.PostMessage(c, win32con.WM_RBUTTONDOWN, 2, 0x50005)
     win32gui.PostMessage(c, win32con.WM_RBUTTONUP, 0, 0x50005)
@@ -188,7 +189,9 @@ def right_click(h, c):
         for i in range(u32.GetMenuItemCount(menu)):
             b = ctypes.create_unicode_buffer(200)
             u32.GetMenuStringW(menu, i, b, 200, 0x400)
-            out.append((b.value.replace('\t', ' | ') or '--') + (' (grey)' if u32.GetMenuState(menu, i, 0x400) & 3 else ''))
+            state = u32.GetMenuState(menu, i, 0x400)
+            if state & win32con.MF_SEPARATOR: out.append('--')
+            else: out.append((b.value.replace('\t', ' | ') or f'#{u32.GetMenuItemID(menu, i)}') + (' (grey)' if state & 3 else ''))
         win32gui.PostMessage(m, win32con.WM_KEYDOWN, 0x1B, 1)
     u32.PostMessageW(ctypes.c_void_p(h), win32con.WM_CANCELMODE, 0, 0)
     time.sleep(0.2)
@@ -254,7 +257,7 @@ def demo():
                 continue
             picture(h, f'{DB}/demo-{style}.png')
             type_in(h, edits(h)[0], 'new')
-            key(edits(h)[0]['h'], 9)
+            key(edits(h)[0]['h'], 0x74)  # F5 runs the field's trigger; sending Tab did not
             click(h, 'OK')
             print(style, boxes(h), repr(result(out)), 'trigger ran' if os.path.exists(log) else 'trigger did not run')
             if os.path.exists(log): os.remove(log)
